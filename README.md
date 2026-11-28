@@ -174,6 +174,16 @@ uv run vehicle-mcp-index build \
 |---|---|---|
 | `VEHICLE_MCP_KNOWLEDGE_DB` | `$XDG_DATA_HOME/vehicle-mcp/knowledge.sqlite` (`~/.local/share/...`) | The index file; keep it out of every git repository |
 | `VEHICLE_MCP_MODEL_DIR` | `$XDG_CACHE_HOME/vehicle-mcp/models` (`~/.cache/...`) | Model cache, one folder per pinned revision |
+| `VEHICLE_MCP_RAG_RRF_K` | `60` | RRF constant `k` of the hybrid fusion |
+| `VEHICLE_MCP_RAG_FTS_WEIGHT` / `VEHICLE_MCP_RAG_VECTOR_WEIGHT` | `1.0` / `1.0` | RRF weight per arm; `0` turns that arm off |
+| `VEHICLE_MCP_RAG_FTS_POOL` / `VEHICLE_MCP_RAG_VECTOR_POOL_MIN` | `50` / `30` | Candidate pool size per arm |
+| `VEHICLE_MCP_RAG_LEXICAL_TOP_N` | `2` | Top BM25 groups that survive on lexical evidence alone |
+| `VEHICLE_MCP_RAG_MIN_SIMILARITY` | the embedder's floor | Cosine floor for a vector hit |
+| `VEHICLE_MCP_RAG_USE_PREFIXES` | `1` | e5 `query: ` prefix; must match the index (`build --no-prefixes` drops `passage: `) |
+
+The `VEHICLE_MCP_RAG_*` settings are tuning knobs for `vehicle-mcp-index eval` (the same values
+as its `--rrf-k`, `--fts-weight`, ... flags); the defaults are the evaluated baseline. Invalid
+values fail loudly.
 
 ### What is indexed
 
