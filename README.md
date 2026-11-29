@@ -74,6 +74,7 @@ Every tool is read-only and issues GET requests only.
 | `compare_sessions` | `session_a`, `session_b`, `signal` | Labelled min, mean, max and median for both sessions plus `delta_b_minus_a` |
 | `query_ride_history` | `start_date`, `end_date` (ISO 8601 date or timestamp) | Sessions inside the inclusive range sorted by `created_utc`, with `count`, `total_packet_count`, `mean_loss_percent`, a status histogram and each session's stored class-B `ride` scalars; sessions with a missing or unparseable `created_utc` are returned under `undated` |
 | `get_ride_summary` | `session_id` | The stored class-B ride summary of one session: scalars (name, value, unit, status, flag) and binned signals (axes, cells), exactly as `vehicle-server` computed and stored them |
+| `get_ride_marks` | `session_id` | The rider-recorded event marks of one ride, chronological, with a labelled time offset from the ride start, kind and optional note (as untrusted text) plus per-kind counts. Weak labels only, never position. A 404 (unknown ride or older server) is answered as `available: false` with the reason |
 | `list_fault_catalog` | `subsystem` (optional) | The displayable fault catalog entries in compact form: `id`, `subsystem`, `root_cause`, `severity`, `advise_stop`, `detectable_now`, `active: false`, symptom summary; the result is `kind: catalog_reference`, `active: false`. Lookup only, never a diagnosis; unconfirmed entries are never requested |
 | `get_fault` | `fault_id` | One displayable catalog entry in full, including `rider_text`, `action` and `sources`. A 404 (older server without `/faults`, unknown or unconfirmed entry) is answered as `available: false` with the reason |
 | `get_data_card` | `topic`, `session_id` (optional) | The ride's numbers for a topic (`coolant`, `battery`, `idle`, `speed`, `rpm`, `throttle`, `fuel`, `stops`, `gears`, `ride`): per matching signal the labelled min, mean, max and last value, plus matching stored ride scalars (ride time, distance, ...), the ride id and its date. Latest ride when `session_id` is omitted. Signals are picked by substring from the names the server reports for that ride |
@@ -98,8 +99,8 @@ reason instead of failing the query.
 ### Result shape for small models
 
 The tool descriptions are at most 160 characters and the argument descriptions at most 80, so the
-14 tool specs (name, description, input schema) stay at about 4.0k characters for a 4k-context
-model, down from 6.3k for 10 tools; a test fails above 3906. Optional arguments are plain types
+15 tool specs (name, description, input schema) stay at about 4.2k characters for a 4k-context
+model, down from 6.3k for 10 tools; a test fails above 4342. Optional arguments are plain types
 and not required, and `get_data_card`'s `topic` is an enum.
 
 Every number a tool measures or computes is one **labelled quantity**, a flat object with the same
@@ -257,7 +258,7 @@ and 2.6 MB; building it took about one minute. Expect several times slower on a 
 ## Data sources
 
 The tools read through `HistorySource` (`src/vehicle_mcp/source.py`): `sessions()`,
-`report()`, `series()`, `stats()`, `ride_summary()` and `rides()` in the vehicle-server
+`report()`, `series()`, `stats()`, `ride_summary()`, `rides()` and `ride_marks()` in the vehicle-server
 response shapes. `stats()` returns the exact full-resolution count, mean, standard deviation,
 min/max, p05/p50/p95 and first/last timestamps; the tools fall back to `series()` only when the
 server has no `/stats` route. `ride_summary()` and `rides()` return the stored class-B summary
