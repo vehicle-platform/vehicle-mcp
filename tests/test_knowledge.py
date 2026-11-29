@@ -243,8 +243,13 @@ def test_open_index_rejects_missing_and_foreign_files(tmp_path: Path) -> None:
 
 
 # --- the search backend ------------------------------------------------------------------------
-def _searcher(db: Path, fake: FakeEmbedder) -> KnowledgeSearch:
-    return KnowledgeSearch(db, embedder_factory=lambda: fake)
+def _searcher(
+    db: Path, fake: FakeEmbedder, data_only_weight: float | None = None
+) -> KnowledgeSearch:
+    retrieval = (
+        None if data_only_weight is None else RetrievalSettings(data_only_weight=data_only_weight)
+    )
+    return KnowledgeSearch(db, embedder_factory=lambda: fake, retrieval=retrieval)
 
 
 def test_search_result_shape_citations_and_note(tmp_path: Path) -> None:
@@ -273,7 +278,7 @@ def test_turkish_query_finds_turkish_phrases_and_english_text(tmp_path: Path) ->
 
 def test_unconfirmed_hits_never_carry_id_or_wording(tmp_path: Path) -> None:
     db, fake = _built(tmp_path)
-    result = _searcher(db, fake).search("akü sürekli bitiyor", "tr", 5)
+    result = _searcher(db, fake, data_only_weight=1.0).search("akü sürekli bitiyor", "tr", 5)
     data_only = [h for h in result["hits"] if h["kind"] == "data_only"]
     assert data_only
     blob = json.dumps(result, ensure_ascii=False)
@@ -1034,7 +1039,9 @@ def test_best_bm25_and_best_vector_of_different_entries_do_not_combine(tmp_path:
     db, fake = _data_only_index(tmp_path, entries)
     query = "alpha tap"
     vector = fake.embed_queries([query])[0]
-    index = open_index(db, model_id=fake.model_id)
+    index = open_index(
+        db, model_id=fake.model_id, retrieval=RetrievalSettings(data_only_weight=1.0)
+    )
     per_entry = index.search(query, vector, k=5, min_similarity=0.5)
     index.close()
     assert len(per_entry) == 1  # one data-only hit per search
@@ -1045,10 +1052,18 @@ def test_best_bm25_and_best_vector_of_different_entries_do_not_combine(tmp_path:
         dataclasses.replace(c, ref="unconfirmed") for c in catalog_chunks({"entries": entries})
     ]
     shared_db = tmp_path / "shared.sqlite"
-    shared = create_index(shared_db, dim=fake.dim, model_id=fake.model_id)
+    shared = create_index(
+        shared_db,
+        dim=fake.dim,
+        model_id=fake.model_id,
+    )
     shared.add_chunks(chunks, indexer._embed_all(fake, chunks))
-    old = shared.search(query, vector, k=5, min_similarity=0.5)
     shared.close()
+    reopened = open_index(
+        shared_db, model_id=fake.model_id, retrieval=RetrievalSettings(data_only_weight=1.0)
+    )
+    old = reopened.search(query, vector, k=5, min_similarity=0.5)
+    reopened.close()
     assert old[0].score == pytest.approx(2.0 / 61.0)
 
 
@@ -1081,7 +1096,7 @@ def test_only_one_data_only_hit_is_returned_and_k_is_filled_by_other_groups(
 def test_data_only_weight_demotes_and_never_leaks_the_ref(tmp_path: Path) -> None:
     db, fake = _built(tmp_path)
     query = "akü sürekli bitiyor"
-    plain = KnowledgeSearch(db, embedder_factory=lambda: fake).search(query, "tr", 30)
+    plain = _searcher(db, fake, data_only_weight=1.0).search(query, "tr", 30)
     demoted = KnowledgeSearch(
         db,
         embedder_factory=lambda: fake,

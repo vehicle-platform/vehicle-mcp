@@ -88,7 +88,7 @@ phrase `ho-en-ENG-001-2`; the `tune` numbers in `tuning.json` predate this and m
 ### 2026-11-29: per-entry data-only groups, one data-only hit, `data_only_weight` (G8-3c)
 
 - **Provenance:** synthetic (the authored queries of this directory; no ride or personal data).
-- **Code and model:** `vehicle-mcp` commit `1f8ef36` (branch `claude/rag-unconfirmed`, base `07e26da`), `intfloat/multilingual-e5-small@614241f622f5`. Baseline = `07e26da` unchanged.
+- **Code and model:** `vehicle-mcp` commit `78cce07` (branch `claude/rag-unconfirmed`, base `07e26da`), `intfloat/multilingual-e5-small@614241f622f5`. Baseline = `07e26da` unchanged.
 - **Corpus:** fault catalog from `vehicle_server.faults` over `vehicle-defs` v0.35.0-4 (319 chunks with `--exclude-holdout`) plus `docs/ideas` (355 chunks); 674 chunks per index. The docs grew since the 2026-11-28 run, so absolute numbers differ slightly from the earlier tables.
 - **Change:** each unconfirmed entry gets its own opaque group (`unconfirmed:<12 hex of sha256(id)>`) instead of the shared `unconfirmed` group; at most one data-only hit per search; `data_only_weight` multiplies the fused score of data-only groups (default 0.25, picked on `tune`).
 - **Protocol:** `--exclude-holdout` index; parameters compared on `tune` only (n = 76 answerable + 10 weak per locale), the frozen `test` split (n = 36) evaluated once per arm shown.

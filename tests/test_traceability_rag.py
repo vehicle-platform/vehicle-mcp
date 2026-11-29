@@ -13,6 +13,7 @@ import pytest
 from tests.knowledge_support import FakeEmbedder, catalog_payload, write_docs
 from tests.support import FakeVehicleServer
 from vehicle_mcp.knowledge.search import MAX_SNIPPET_CHARS, KnowledgeSearch
+from vehicle_mcp.knowledge.settings import RetrievalSettings
 from vehicle_mcp.knowledge.sources import catalog_chunks, docs_chunks
 from vehicle_mcp.knowledge.store import create_index
 from vehicle_mcp.tools import VehicleTools
@@ -64,7 +65,13 @@ def test_req_mcp_rag_001_unconfirmed_hits_stay_data_only(tmp_path: Path) -> None
     db, fake = _build_local_index(tmp_path)
     tools = VehicleTools(
         FakeVehicleServer(),
-        knowledge=KnowledgeSearch(db, embedder_factory=lambda: fake),
+        knowledge=KnowledgeSearch(
+            db,
+            embedder_factory=lambda: fake,
+            retrieval=RetrievalSettings(
+                data_only_weight=1.0
+            ),  # keep the hit visible in a tiny index
+        ),
     )
     result = tools.search_knowledge(query="battery keeps going flat", locale="en", k=5)
     assert result["available"] is True
