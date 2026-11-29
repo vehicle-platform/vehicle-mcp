@@ -84,3 +84,33 @@ ranks first on Turkish and short fault queries, and Turkish queries over the Eng
 
 Note: `en-02` (`tune`) was reworded in G4-7 because its old text was identical to the `holdout`
 phrase `ho-en-ENG-001-2`; the `tune` numbers in `tuning.json` predate this and move by at most one item.
+
+### 2026-11-29: per-entry data-only groups, one data-only hit, `data_only_weight` (G8-3c)
+
+- **Provenance:** synthetic (the authored queries of this directory; no ride or personal data).
+- **Code and model:** `vehicle-mcp` commit `1f8ef36` (branch `claude/rag-unconfirmed`, base `07e26da`), `intfloat/multilingual-e5-small@614241f622f5`. Baseline = `07e26da` unchanged.
+- **Corpus:** fault catalog from `vehicle_server.faults` over `vehicle-defs` v0.35.0-4 (319 chunks with `--exclude-holdout`) plus `docs/ideas` (355 chunks); 674 chunks per index. The docs grew since the 2026-11-28 run, so absolute numbers differ slightly from the earlier tables.
+- **Change:** each unconfirmed entry gets its own opaque group (`unconfirmed:<12 hex of sha256(id)>`) instead of the shared `unconfirmed` group; at most one data-only hit per search; `data_only_weight` multiplies the fused score of data-only groups (default 0.25, picked on `tune`).
+- **Protocol:** `--exclude-holdout` index; parameters compared on `tune` only (n = 76 answerable + 10 weak per locale), the frozen `test` split (n = 36) evaluated once per arm shown.
+
+`tune` split:
+
+| Arm | EN R@1 | EN R@5 | EN MRR | EN weak | TR R@1 | TR R@5 | TR MRR | TR weak |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| main baseline | 0.855 | 0.987 | 0.907 | 1.80 | 0.395 | 0.671 | 0.499 | 1.30 |
+| per-entry groups, weight 1.0 | 0.842 | 0.987 | 0.901 | 1.80 | 0.395 | 0.645 | 0.491 | 1.30 |
+| weight 0.75 | 0.842 | 0.987 | 0.901 | 1.80 | 0.474 | 0.645 | 0.538 | 1.30 |
+| weight 0.5 | 0.842 | 0.987 | 0.901 | 1.80 | 0.474 | 0.645 | 0.541 | 1.30 |
+| **weight 0.25 (default)** | 0.842 | 0.987 | 0.904 | 1.80 | 0.487 | 0.658 | 0.551 | 1.30 |
+
+Turkish `tune` queries whose rank 1 is a data-only hit: baseline 27/76, weight 1.0 27/76 (one group per entry alone does not remove them), weight 0.5 7/76, weight 0.25 3/76.
+
+`test` split (n = 36 per locale; one deterministic run per arm):
+
+| Arm | EN R@1 | EN R@5 | EN MRR | TR R@1 | TR R@5 | TR MRR |
+|---|---:|---:|---:|---:|---:|---:|
+| main baseline | 0.639 | 0.917 | 0.769 | 0.194 | 0.417 | 0.279 |
+| per-entry groups, weight 1.0 | 0.639 | 0.917 | 0.769 | 0.194 | 0.417 | 0.279 |
+| **weight 0.25 (default)** | 0.639 | 0.917 | 0.769 | 0.222 | 0.417 | 0.312 |
+
+Reading: the structural fix removes most data-only rank-1 hits and lifts Turkish `tune` R@1 by 0.092 and MRR by 0.052 without touching EN R@5 or weak-query noise (EN R@1 loses one query, 0.855 to 0.842). On `test` the gain is one Turkish query (R@1 +0.028, MRR +0.033), which is within n = 36 noise; Turkish R@5 stays 0.417, so the Turkish to English docs gap is not closed by this change.
