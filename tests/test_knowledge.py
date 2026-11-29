@@ -18,6 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from tests.knowledge_support import (
     DIM,
     FakeEmbedder,
+    built_index,
     catalog_payload,
     make_pdf,
     write_docs,
@@ -149,26 +150,13 @@ def test_pdf_chunks_are_user_local_with_page_sections(tmp_path: Path) -> None:
 
 
 # --- store and hybrid search -------------------------------------------------------------------
-def _built(tmp_path: Path) -> tuple[Path, FakeEmbedder]:
-    db = tmp_path / "k.sqlite"
-    fake = FakeEmbedder()
-    index = create_index(db, dim=fake.dim, model_id=fake.model_id)
-    chunks = [
-        *catalog_chunks(catalog_payload()),
-        *docs_chunks(write_docs(tmp_path / "docs")),
-    ]
-    index.add_chunks(chunks, indexer._embed_all(fake, chunks))
-    index.close()
-    return db, fake
-
-
 def test_query_helpers_never_let_user_text_into_the_fts_syntax() -> None:
     assert fts_query('coolant" OR NOT (x*) NEAR') == '"coolant" OR "or" OR "not" OR "x" OR "near"'
     assert query_tokens("") == [] and fts_query("!!!") == ""
 
 
 def test_hybrid_search_ranks_the_matching_fault_first(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     index = open_index(db, model_id=fake.model_id)
     hits = index.search("valve ticking", fake.embed_queries(["valve ticking"])[0], k=3)
     assert hits[0].chunk.ref == "ENG-001"
@@ -181,7 +169,7 @@ def test_hybrid_search_ranks_the_matching_fault_first(tmp_path: Path) -> None:
 
 
 def test_vector_only_match_crosses_languages(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     index = open_index(db, model_id=fake.model_id)
     query = "tıkırtı"  # no word of this appears in the English fault text
     hits = index.search(query, fake.embed_queries([query])[0], k=3, locales=["en", "und"])
@@ -190,7 +178,7 @@ def test_vector_only_match_crosses_languages(tmp_path: Path) -> None:
 
 
 def test_locale_filter_and_group_dedupe(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     index = open_index(db, model_id=fake.model_id)
     vec = fake.embed_queries(["akü"])[0]
     only_en = index.search("akü", vec, k=5, locales=["en"])
@@ -203,7 +191,7 @@ def test_locale_filter_and_group_dedupe(tmp_path: Path) -> None:
 
 
 def test_delete_source_removes_text_and_vectors(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     index = open_index(db, model_id=fake.model_id)
     before = index.count()
     removed = index.delete_source("docs")
@@ -214,7 +202,7 @@ def test_delete_source_removes_text_and_vectors(tmp_path: Path) -> None:
 
 
 def test_index_rejects_wrong_dimension_and_other_models(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     with pytest.raises(KnowledgeUnavailable, match="another embedding model"):
         open_index(db, model_id="other@1")
     with pytest.raises(KnowledgeUnavailable, match="another embedding model"):
@@ -253,7 +241,7 @@ def _searcher(
 
 
 def test_search_result_shape_citations_and_note(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     result = _searcher(db, fake).search("why does coolant rise in traffic", "en", 3)
     assert result["available"] is True and result["kind"] == "knowledge_search"
     assert "not measurements" in result["note"]
@@ -268,7 +256,7 @@ def test_search_result_shape_citations_and_note(tmp_path: Path) -> None:
 
 
 def test_turkish_query_finds_turkish_phrases_and_english_text(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     result = _searcher(db, fake).search("supaplardan tıkırtı sesi", "tr", 3)
     assert result["hits"][0]["fault_id"] == "ENG-001"
     assert {h["locale"] for h in result["hits"]} <= {"tr", "en", "und"}
@@ -277,7 +265,7 @@ def test_turkish_query_finds_turkish_phrases_and_english_text(tmp_path: Path) ->
 
 
 def test_unconfirmed_hits_never_carry_id_or_wording(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     result = _searcher(db, fake, data_only_weight=1.0).search("akü sürekli bitiyor", "tr", 5)
     data_only = [h for h in result["hits"] if h["kind"] == "data_only"]
     assert data_only
@@ -317,7 +305,7 @@ def test_search_without_index_extra_or_model_is_unavailable_not_a_crash(
     missing = _searcher(tmp_path / "none.sqlite", fake).search("fan")
     assert missing["available"] is False and "no knowledge index" in missing["reason"]
 
-    db, _ = _built(tmp_path)
+    db, _ = built_index(tmp_path)
     monkeypatch.setitem(sys.modules, "sqlite_vec", None)
     no_extra = _searcher(db, fake).search("fan")
     assert no_extra["available"] is False and "'rag' extra" in no_extra["reason"]
@@ -336,7 +324,7 @@ class _Other(FakeEmbedder):
 
 
 def test_empty_result_has_a_reason(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     result = _searcher(db, fake).search("zzz", "fr", 3)
     assert result["available"] is True and result["hits"] != [] or "reason" in result
     index = create_index(tmp_path / "e.sqlite", dim=fake.dim, model_id=fake.model_id)
@@ -358,7 +346,7 @@ def test_default_paths_follow_the_environment(tmp_path: Path) -> None:
 
 # --- the tool ----------------------------------------------------------------------------------
 def test_tool_clamps_k_validates_query_and_reports_unconfigured(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     tools = VehicleTools(FakeVehicleServer(), _searcher(db, fake))  # type: ignore[arg-type]
     assert len(tools.search_knowledge("fan coolant traffic", "en", 99)["hits"]) <= 10
     assert len(tools.search_knowledge("fan coolant traffic", "en", 0)["hits"]) == 1
@@ -632,7 +620,7 @@ def test_turkish_stemming_and_fts_expansion() -> None:
 
 
 def test_vector_floor_suppresses_weak_vector_hits(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     idx = open_index(db, model_id=fake.model_id)
     args = ("zzzzunrelated", fake.embed_queries(["zzzzunrelated"])[0])
     # no lexical match and a high cosine floor: nothing survives
@@ -643,7 +631,7 @@ def test_vector_floor_suppresses_weak_vector_hits(tmp_path: Path) -> None:
 
 
 def test_single_list_hits_survive_without_a_relative_rrf_cutoff(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     idx = open_index(db, model_id=fake.model_id)
     # vector-only (cross-lingual) hit at rank 1: its fused score is half of a both-lists hit
     vec_only = idx.search("tıkırtı", fake.embed_queries(["tıkırtı"])[0], k=3, locales=["en"])
@@ -687,7 +675,7 @@ def test_group_level_fusion_combines_ranks_across_chunks(tmp_path: Path) -> None
 
 
 def test_open_index_rejects_another_schema_version(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     index = open_index(db, model_id=fake.model_id)
     index.set_meta("schema_version", "1")
     index.close()
@@ -702,7 +690,7 @@ class _StrictEmbedder(FakeEmbedder):
 
 
 def test_embedder_similarity_floor_applies_through_the_normal_path(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     assert emb.E5_MIN_COSINE == emb.OnnxE5Embedder.min_similarity
     strict = KnowledgeSearch(db, embedder_factory=lambda: _StrictEmbedder(), lexical_top_n=0)
     assert strict.search("zzzzunrelated")["hits"] == []
@@ -739,7 +727,7 @@ def test_exclude_holdout_removes_the_held_out_phrases(tmp_path: Path) -> None:
 def test_retrieval_eval_runner_and_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     from vehicle_mcp.knowledge import eval_retrieval
 
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     qdir = tmp_path / "eval"
     (qdir / "locales").mkdir(parents=True)
     (qdir / "queries.json").write_text(
@@ -881,7 +869,7 @@ def test_retrieval_settings_defaults_pin_baseline_and_validate_env(tmp_path: Pat
     )
 
     # Pin exact baseline score against explicit default RetrievalSettings on the same index.
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     base_res = KnowledgeSearch(db, embedder_factory=lambda: fake).search("tapping sound at idle")
     explicit_res = KnowledgeSearch(
         db, embedder_factory=lambda: fake, retrieval=RetrievalSettings()
@@ -933,7 +921,7 @@ def test_retrieval_modes_rrf_k_weights_and_prefix_toggle(tmp_path: Path) -> None
     """G8-3a: verify vector-only, FTS-only, custom RRF k, and e5 prefix toggle."""
     from vehicle_mcp.knowledge.settings import RetrievalSettings
 
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     q = "tapping sound at idle"
 
     # RRF k=10 gives higher score (2 / 11) than default k=60 (2 / 61).
@@ -1094,7 +1082,7 @@ def test_only_one_data_only_hit_is_returned_and_k_is_filled_by_other_groups(
 
 
 def test_data_only_weight_demotes_and_never_leaks_the_ref(tmp_path: Path) -> None:
-    db, fake = _built(tmp_path)
+    db, fake = built_index(tmp_path)
     query = "akü sürekli bitiyor"
     plain = _searcher(db, fake, data_only_weight=1.0).search(query, "tr", 30)
     demoted = KnowledgeSearch(
