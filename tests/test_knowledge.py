@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import subprocess
@@ -37,16 +38,20 @@ from vehicle_mcp.knowledge.search import (
     snippet,
 )
 from vehicle_mcp.knowledge.settings import (
+    DEFAULT_DATA_ONLY_WEIGHT,
     MODEL_FILES,
     MODEL_REVISION,
     ModelFile,
+    RetrievalSettings,
     default_db_path,
     default_model_dir,
+    load_retrieval_settings,
 )
 from vehicle_mcp.knowledge.sources import (
     catalog_chunks,
     docs_chunks,
     pdf_chunks,
+    unconfirmed_ref,
 )
 from vehicle_mcp.knowledge.store import (
     Chunk,
@@ -979,3 +984,125 @@ def test_retrieval_modes_rrf_k_weights_and_prefix_toggle(tmp_path: Path) -> None
     e_off.embed_passages(["coolant temperature high"])
     assert seen_texts[2] == ["overheating"]
     assert seen_texts[3] == ["coolant temperature high"]
+
+
+# --- G8-3 structural fix: per-entry data-only groups ------------------------------------------
+def _unconfirmed_entry(entry_id: str, phrase: str, needs: str) -> dict[str, Any]:
+    return {
+        "id": entry_id,
+        "subsystem": "x",
+        "needs": [needs],
+        "displayable": False,
+        "complaints": [phrase],
+    }
+
+
+def _data_only_index(tmp_path: Path, entries: list[dict[str, Any]]) -> tuple[Path, FakeEmbedder]:
+    db = tmp_path / "d.sqlite"
+    fake = FakeEmbedder()
+    index = create_index(db, dim=fake.dim, model_id=fake.model_id)
+    chunks = catalog_chunks({"entries": entries})
+    index.add_chunks(chunks, indexer._embed_all(fake, chunks))
+    index.close()
+    return db, fake
+
+
+def test_unconfirmed_refs_are_opaque_and_distinct_per_entry() -> None:
+    payload = {
+        "entries": [
+            _unconfirmed_entry("SECRET-A", "alpha ticking", "did.A"),
+            _unconfirmed_entry("SECRET-B", "beta flat", "did.B"),
+        ]
+    }
+    chunks = catalog_chunks(payload)
+    refs = {c.ref for c in chunks}
+    assert len(refs) == 2
+    for ref in refs:
+        assert ref.startswith("unconfirmed:") and len(ref) == len("unconfirmed:") + 12
+        assert "SECRET" not in ref
+    assert refs == {unconfirmed_ref("SECRET-A"), unconfirmed_ref("SECRET-B")}
+    assert {c.url_or_path for c in chunks} == {"faults/unconfirmed"}
+    assert {c.kind for c in chunks} == {"data_only"}
+
+
+def test_best_bm25_and_best_vector_of_different_entries_do_not_combine(tmp_path: Path) -> None:
+    # Entry A matches the query lexically ("alpha"), entry B only semantically ("tap").
+    entries = [
+        _unconfirmed_entry("U-A", "alpha zzz", "did.A"),
+        _unconfirmed_entry("U-B", "valve clatter", "did.B"),
+    ]
+    db, fake = _data_only_index(tmp_path, entries)
+    query = "alpha tap"
+    vector = fake.embed_queries([query])[0]
+    index = open_index(db, model_id=fake.model_id)
+    per_entry = index.search(query, vector, k=5, min_similarity=0.5)
+    index.close()
+    assert len(per_entry) == 1  # one data-only hit per search
+    assert (per_entry[0].bm25_rank is None) != (per_entry[0].vector_rank is None)
+    assert per_entry[0].score == pytest.approx(1.0 / 61.0)
+    # The old shared group "unconfirmed" fused both arms across the two entries.
+    chunks = [
+        dataclasses.replace(c, ref="unconfirmed") for c in catalog_chunks({"entries": entries})
+    ]
+    shared_db = tmp_path / "shared.sqlite"
+    shared = create_index(shared_db, dim=fake.dim, model_id=fake.model_id)
+    shared.add_chunks(chunks, indexer._embed_all(fake, chunks))
+    old = shared.search(query, vector, k=5, min_similarity=0.5)
+    shared.close()
+    assert old[0].score == pytest.approx(2.0 / 61.0)
+
+
+def test_only_one_data_only_hit_is_returned_and_k_is_filled_by_other_groups(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "m.sqlite"
+    fake = FakeEmbedder()
+    index = create_index(db, dim=fake.dim, model_id=fake.model_id)
+    chunks = [
+        *catalog_chunks(
+            {
+                "entries": [
+                    _unconfirmed_entry("U-1", "coolant hot traffic", "did.A"),
+                    _unconfirmed_entry("U-2", "coolant hot idle", "did.B"),
+                    _unconfirmed_entry("U-3", "coolant hot fan", "did.C"),
+                ]
+            }
+        ),
+        Chunk(source="s", title="Doc", text="coolant hot radiator fan", ref="", kind="doc"),
+    ]
+    index.add_chunks(chunks, indexer._embed_all(fake, chunks))
+    query = "coolant hot"
+    hits = index.search(query, fake.embed_queries([query])[0], k=3)
+    index.close()
+    kinds = [h.chunk.kind for h in hits]
+    assert kinds.count("data_only") == 1 and "doc" in kinds
+
+
+def test_data_only_weight_demotes_and_never_leaks_the_ref(tmp_path: Path) -> None:
+    db, fake = _built(tmp_path)
+    query = "akü sürekli bitiyor"
+    plain = KnowledgeSearch(db, embedder_factory=lambda: fake).search(query, "tr", 30)
+    demoted = KnowledgeSearch(
+        db,
+        embedder_factory=lambda: fake,
+        retrieval=RetrievalSettings(data_only_weight=0.25),
+    ).search(query, "tr", 30)
+    p = next(h for h in plain["hits"] if h["kind"] == "data_only")
+    d = next(h for h in demoted["hits"] if h["kind"] == "data_only")
+    assert d["score"] == round(p["score"] * 0.25, 5)
+    blob = json.dumps([plain, demoted], ensure_ascii=False)
+    assert "unconfirmed:" not in blob and "CHG-009" not in blob
+    assert "fault_id" not in d and "ref" not in d
+
+
+def test_data_only_weight_default_and_env_are_pinned() -> None:
+    assert DEFAULT_DATA_ONLY_WEIGHT == 0.25
+    assert load_retrieval_settings({}).data_only_weight == DEFAULT_DATA_ONLY_WEIGHT
+    assert (
+        load_retrieval_settings({"VEHICLE_MCP_RAG_DATA_ONLY_WEIGHT": "0.5"}).data_only_weight == 0.5
+    )
+    for bad in ("-1", "nan", "x"):
+        with pytest.raises(ValueError):
+            load_retrieval_settings({"VEHICLE_MCP_RAG_DATA_ONLY_WEIGHT": bad})
+    with pytest.raises(ValueError):
+        RetrievalSettings(data_only_weight=-0.1)

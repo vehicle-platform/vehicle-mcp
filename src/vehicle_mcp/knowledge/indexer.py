@@ -32,6 +32,7 @@ from .eval_retrieval import (
     without_holdout,
 )
 from .settings import (
+    DEFAULT_DATA_ONLY_WEIGHT,
     DEFAULT_FTS_POOL,
     DEFAULT_FTS_WEIGHT,
     DEFAULT_LEXICAL_TOP_N,
@@ -215,6 +216,12 @@ def _parser() -> argparse.ArgumentParser:
         help="top BM25 groups eligible on lexical evidence alone (default: 2)",
     )
     ev.add_argument(
+        "--data-only-weight",
+        type=float,
+        default=DEFAULT_DATA_ONLY_WEIGHT,
+        help="multiplier of the fused score of data-only (unconfirmed) groups (default: 0.25)",
+    )
+    ev.add_argument(
         "--min-similarity",
         type=float,
         default=None,
@@ -285,6 +292,7 @@ def main(
                 lexical_top_n=args.lexical_top_n,
                 min_similarity=args.min_similarity,
                 use_prefixes=use_prefixes,
+                data_only_weight=args.data_only_weight,
             )
             reports = evaluate_all(
                 db,

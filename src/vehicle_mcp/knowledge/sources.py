@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -132,12 +133,18 @@ def _displayable(entry: dict[str, Any], phrases: list[tuple[str, str]]) -> list[
     return out
 
 
+def unconfirmed_ref(entry_id: str) -> str:
+    """Opaque group key of one unconfirmed entry (never the id; callers never see it)."""
+    return "unconfirmed:" + hashlib.sha256(entry_id.encode("utf-8")).hexdigest()[:12]
+
+
 def _unconfirmed(entry: dict[str, Any], phrases: list[tuple[str, str]]) -> list[Chunk]:
     needs = _str_list(entry.get("needs"))
     if not needs or not phrases:
         return []
     labels = [human_label(n) for n in needs]
     shown = "Measurable signals: " + ", ".join(labels) + ". No fault is named or confirmed."
+    ref = unconfirmed_ref(str(entry["id"]))
     return [
         Chunk(
             source=CATALOG_SOURCE,
@@ -148,7 +155,7 @@ def _unconfirmed(entry: dict[str, Any], phrases: list[tuple[str, str]]) -> list[
             url_or_path="faults/unconfirmed",
             license=DOCS_LICENSE,
             kind="data_only",
-            ref="unconfirmed",  # one data-only hit per search, never an id
+            ref=ref,  # opaque per-entry group; the store keeps one data-only hit per search
             display=shown,
         )
         for locale, phrase in phrases
