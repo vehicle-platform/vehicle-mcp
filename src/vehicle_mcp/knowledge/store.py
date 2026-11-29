@@ -293,6 +293,10 @@ class KnowledgeIndex:
             cache[chunk_id] = value
         return value
 
+    def _kind_of(self, chunk_id: int) -> str:
+        row = self._conn.execute("SELECT kind FROM chunks WHERE id = ?", (chunk_id,)).fetchone()
+        return str(row[0])
+
     def _bm25(
         self,
         query: str,
@@ -451,13 +455,25 @@ class KnowledgeIndex:
                 cid = vc[1]
             else:
                 continue
+            if cfg.data_only_weight != 1.0 and self._kind_of(cid) == "data_only":
+                score *= cfg.data_only_weight
             scored.append(
                 (score, cid, bm[0] if bm else None, vc[0] if vc else None, vc[2] if vc else None)
             )
         scored.sort(key=lambda item: (-item[0], item[1]))
+        kept: list[tuple[float, int, int | None, int | None, float | None]] = []
+        seen_data_only = False
+        for item in scored:
+            if self._kind_of(item[1]) == "data_only":
+                if seen_data_only:
+                    continue  # at most one data-only hit per search
+                seen_data_only = True
+            kept.append(item)
+            if len(kept) >= k:
+                break
         return [
             Hit(self._chunk(cid), cid, score, br, vr, hit_sim)
-            for score, cid, br, vr, hit_sim in scored[:k]
+            for score, cid, br, vr, hit_sim in kept
         ]
 
 
