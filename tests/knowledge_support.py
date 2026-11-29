@@ -9,6 +9,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from vehicle_mcp.knowledge import indexer
+from vehicle_mcp.knowledge.sources import catalog_chunks, docs_chunks
+from vehicle_mcp.knowledge.store import Chunk, create_index
+
 # Words of one concept share a dimension, so the fake embedder "understands" synonyms and
 # English/Turkish pairs the way a multilingual model would (coarsely).
 CONCEPTS: dict[str, tuple[str, ...]] = {
@@ -162,3 +166,20 @@ def make_pdf(path: Path, pages: Sequence[str]) -> Path:
     )
     path.write_bytes(bytes(out))
     return path
+
+
+def built_index(
+    tmp_path: Path, name: str = "k.sqlite", extra_chunks: Sequence[Chunk] = ()
+) -> tuple[Path, FakeEmbedder]:
+    """Build a small index (synthetic catalog + docs) with the fake embedder under `tmp_path`."""
+    db = tmp_path / name
+    fake = FakeEmbedder()
+    index = create_index(db, dim=fake.dim, model_id=fake.model_id)
+    chunks = [
+        *catalog_chunks(catalog_payload()),
+        *docs_chunks(write_docs(tmp_path / "docs")),
+        *extra_chunks,
+    ]
+    index.add_chunks(chunks, indexer._embed_all(fake, chunks))
+    index.close()
+    return db, fake
