@@ -1109,3 +1109,62 @@ def test_data_only_weight_default_and_env_are_pinned() -> None:
             load_retrieval_settings({"VEHICLE_MCP_RAG_DATA_ONLY_WEIGHT": bad})
     with pytest.raises(ValueError):
         RetrievalSettings(data_only_weight=-0.1)
+
+
+# --- Turkish query translation (dictionary, no model) -----------------------------------------
+def test_translate_maps_inflected_turkish_words_to_english_terms() -> None:
+    from vehicle_mcp.matching import translate
+
+    assert translate("supaplardan tıkırtı sesi", "tr") == [
+        "valve",
+        "tick",
+        "rattle",
+        "noise",
+        "sound",
+    ]
+    assert translate("Tekerlek hız sensörü bozuk", "tr") == [
+        "wheel speed",
+        "speed sensor",
+        "sensor",
+        "broken",
+        "faulty",
+    ]
+    assert "oil pressure" in translate("yağ basıncı lambası", "tr")
+    # a short key is exact: "far" is a headlight, "farklı" is not
+    assert translate("far", "tr") == ["headlight"]
+    assert "headlight" not in translate("farklı", "tr")
+
+
+def test_translate_is_a_no_op_without_a_table_or_a_known_word() -> None:
+    from vehicle_mcp.matching import translate
+
+    assert translate("clutch lever play", "en") == []
+    assert translate("clutch lever play", "xx") == []
+    assert translate("zzzz qqqq", "tr") == []
+    assert translate("", "tr") == []
+
+
+def test_turkish_search_embeds_the_translation_but_reports_the_original_query(
+    tmp_path: Path,
+) -> None:
+    db, fake = built_index(tmp_path)
+    result = _searcher(db, fake).search("supaplardan tıkırtı sesi", "tr", 3)
+    assert result["query"] == "supaplardan tıkırtı sesi"
+    assert fake.prefixed[-1].startswith("query: supaplardan tıkırtı sesi valve tick")
+    off = KnowledgeSearch(
+        db,
+        embedder_factory=lambda: fake,
+        retrieval=RetrievalSettings(translate_query=False),
+    )
+    off.search("supaplardan tıkırtı sesi", "tr", 3)
+    assert fake.prefixed[-1] == "query: supaplardan tıkırtı sesi"
+    _searcher(db, fake).search("valve tick", "en", 3)
+    assert fake.prefixed[-1] == "query: valve tick"
+
+
+def test_translate_query_setting_reads_the_environment() -> None:
+    from vehicle_mcp.knowledge.settings import load_retrieval_settings
+
+    assert load_retrieval_settings({}).translate_query is True
+    off = load_retrieval_settings({"VEHICLE_MCP_RAG_TRANSLATE_QUERY": "0"})
+    assert off.translate_query is False

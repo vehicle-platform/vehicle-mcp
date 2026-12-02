@@ -19,6 +19,7 @@ LEXICAL_TOP_N_ENV = "VEHICLE_MCP_RAG_LEXICAL_TOP_N"
 MIN_SIMILARITY_ENV = "VEHICLE_MCP_RAG_MIN_SIMILARITY"
 USE_PREFIXES_ENV = "VEHICLE_MCP_RAG_USE_PREFIXES"
 DATA_ONLY_WEIGHT_ENV = "VEHICLE_MCP_RAG_DATA_ONLY_WEIGHT"
+TRANSLATE_QUERY_ENV = "VEHICLE_MCP_RAG_TRANSLATE_QUERY"
 
 DEFAULT_RRF_K = 60
 DEFAULT_FTS_WEIGHT = 1.0
@@ -28,6 +29,7 @@ DEFAULT_VECTOR_POOL_MIN = 30
 DEFAULT_LEXICAL_TOP_N = 2
 DEFAULT_USE_PREFIXES = True
 DEFAULT_DATA_ONLY_WEIGHT = 0.25  # chosen on the tune split (G8-3c)
+DEFAULT_TRANSLATE_QUERY = True  # dictionary query translation for non-English locales
 
 MODEL_NAME = "intfloat/multilingual-e5-small"  # MIT
 # Exact revision of the model owner's own repository (the ONNX export lives there).
@@ -88,6 +90,7 @@ class RetrievalSettings:
     min_similarity: float | None = None
     use_prefixes: bool = DEFAULT_USE_PREFIXES
     data_only_weight: float = DEFAULT_DATA_ONLY_WEIGHT
+    translate_query: bool = DEFAULT_TRANSLATE_QUERY
 
     def __post_init__(self) -> None:
         if isinstance(self.rrf_k, bool) or self.rrf_k <= 0:
@@ -160,6 +163,7 @@ def load_retrieval_settings(env: Mapping[str, str] | None = None) -> RetrievalSe
         min_similarity=min_sim,
         use_prefixes=_parse_bool_env(source, USE_PREFIXES_ENV, DEFAULT_USE_PREFIXES),
         data_only_weight=_parse_float_env(source, DATA_ONLY_WEIGHT_ENV, DEFAULT_DATA_ONLY_WEIGHT),
+        translate_query=_parse_bool_env(source, TRANSLATE_QUERY_ENV, DEFAULT_TRANSLATE_QUERY),
     )
 
 

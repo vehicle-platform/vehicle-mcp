@@ -232,6 +232,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="disable e5 `query: `/`passage: ` prefixes when embedding queries",
     )
+    ev.add_argument(
+        "--no-translate-query",
+        action="store_true",
+        help="disable the dictionary translation of non-English queries (baseline arm)",
+    )
     ev.add_argument("--model-dir", help="override the model cache directory")
     ev.add_argument("--json", action="store_true", dest="as_json", help="emit JSON report")
     ev.add_argument("--show-misses", action="store_true", help="print non-rank-1 queries")
@@ -293,6 +298,7 @@ def main(
                 min_similarity=args.min_similarity,
                 use_prefixes=use_prefixes,
                 data_only_weight=args.data_only_weight,
+                translate_query=not args.no_translate_query,
             )
             reports = evaluate_all(
                 db,

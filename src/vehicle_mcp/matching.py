@@ -148,6 +148,69 @@ def synonyms(locale: str) -> dict[str, tuple[str, ...]]:
     return result
 
 
+@functools.cache
+def _translation_table(
+    locale: str,
+) -> tuple[dict[str, tuple[str, ...]], tuple[tuple[str, tuple[str, ...]], ...]]:
+    """Exact and prefix entries of the `translations` table in `locales/<locale>.json`."""
+    code = re.sub(r"[^a-z]", "", locale.casefold())
+    if not code:
+        return {}, ()
+    try:
+        raw = (resources.files("vehicle_mcp") / "locales" / f"{code}.json").read_text("utf-8")
+        table = json.loads(raw).get("translations", {})
+    except (OSError, ValueError, AttributeError):
+        return {}, ()
+    exact: dict[str, tuple[str, ...]] = {}
+    prefix: list[tuple[str, tuple[str, ...]]] = []
+    for key, values in table.items():
+        if not (isinstance(key, str) and isinstance(values, list)):
+            continue
+        words = tuple(v for v in values if isinstance(v, str) and v.strip())
+        folded = normalise(key)
+        if not folded or not words:
+            continue
+        if key.rstrip().endswith("*"):
+            prefix.append((folded, words))
+        else:
+            exact[folded] = words
+    prefix.sort(key=lambda item: -len(item[0]))
+    return exact, tuple(prefix)
+
+
+def translate(text: str, locale: str) -> list[str]:
+    """English terms for the words of `text` from the locale's `translations` table.
+
+    A deterministic dictionary lookup, never a model: each token (or run of up to three
+    consecutive tokens) is matched against the exact keys, then against the prefix keys
+    (longest first), so inflected words reach their root entry. Returns each term once, in
+    order of appearance; an unknown locale or a text without a known word returns `[]`.
+    """
+    exact, prefix = _translation_table(locale)
+    if not exact and not prefix:
+        return []
+    words = normalise(text).split()
+    found: list[str] = []
+    for index, word in enumerate(words):
+        hit: tuple[str, ...] | None = None
+        for size in (3, 2):
+            phrase = " ".join(words[index : index + size])
+            if len(words[index : index + size]) == size:
+                hit = exact.get(phrase) or next(
+                    (v for k, v in prefix if " " in k and phrase.startswith(k)), None
+                )
+            if hit:
+                break
+        if not hit:
+            hit = exact.get(word) or next(
+                (v for k, v in prefix if " " not in k and word.startswith(k)), None
+            )
+        for term in hit or ():
+            if term not in found:
+                found.append(term)
+    return found
+
+
 def expand(words: Sequence[str], locales: Sequence[str] = ()) -> list[str]:
     """The words plus the synonyms of every word (English table always, then each locale)."""
     extra: list[str] = []
