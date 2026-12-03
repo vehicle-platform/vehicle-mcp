@@ -114,3 +114,21 @@ Turkish `tune` queries whose rank 1 is a data-only hit: baseline 27/76, weight 1
 | **weight 0.25 (default)** | 0.639 | 0.917 | 0.769 | 0.222 | 0.417 | 0.312 |
 
 Reading: the structural fix removes most data-only rank-1 hits and lifts Turkish `tune` R@1 by 0.092 and MRR by 0.052 without touching EN R@5 or weak-query noise (EN R@1 loses one query, 0.855 to 0.842). On `test` the gain is one Turkish query (R@1 +0.028, MRR +0.033), which is within n = 36 noise; Turkish R@5 stays 0.417, so the Turkish to English docs gap is not closed by this change.
+
+### 2026-12-02: Turkish query translation (dictionary)
+
+- **Provenance:** synthetic (the authored queries of this directory; no ride or personal data).
+- **Change:** a Turkish query is extended with English terms from `translations` in `src/vehicle_mcp/locales/tr.json` before both the embedding and the BM25 arm (`matching.translate`, `search.py`). Deterministic, no model. Disable with `VEHICLE_MCP_RAG_TRANSLATE_QUERY=0` or `eval --no-translate-query`.
+- **Corpus and protocol:** the 2026-11-29 setup: fault catalog from a local `vehicle-server` plus `vehicle-defs/docs/ideas` (697 chunks), `--exclude-holdout` index. The dictionary was developed against `tune` only (hybrid weight sweeps were not run); `test` was measured once per arm after the dictionary was frozen.
+
+| Split | Locale | Arm | R@1 | R@5 | MRR |
+|---|---|---|---:|---:|---:|
+| tune (n = 76) | en | before / after | 0.842 / 0.842 | 0.987 / 0.987 | 0.904 / 0.904 |
+| tune (n = 76) | tr | before | 0.487 | 0.658 | 0.551 |
+| tune (n = 76) | tr | after | 0.592 | 0.803 | 0.684 |
+| test (n = 36) | en | before / after | 0.639 / 0.639 | 0.917 / 0.917 | 0.769 / 0.769 |
+| test (n = 36) | tr | before | 0.222 | 0.417 | 0.312 |
+| test (n = 36) | tr | after | 0.333 | 0.667 | 0.461 |
+| holdout (n = 62) | tr | before / after | 0.210 / 0.323 | 0.387 / 0.468 | 0.277 / 0.383 |
+
+English is unchanged because the translation applies to non-English locales only. Weak-query noise for Turkish on `tune` rose from 1.30 to 1.50 hits per out-of-domain query. `tune` and `test` are small (76 and 36), so treat single-digit point changes as noise; the Turkish R@5 gain on `test` is 9 of 36 queries. The dictionary covers fault and platform vocabulary and does not handle idioms ("sewing machine"-style similes) or unseen jargon.

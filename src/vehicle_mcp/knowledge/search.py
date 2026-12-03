@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from vehicle_mcp.matching import humanise_identifiers
+from vehicle_mcp.matching import humanise_identifiers, translate
 
 from . import KnowledgeUnavailable
 from .embedder import Embedder, OnnxE5Embedder
@@ -110,10 +110,15 @@ class KnowledgeSearch:
         floor = (
             self._min_similarity if self._min_similarity is not None else embedder.min_similarity
         )
+        # A non-English query also carries its dictionary translation (matching.translate), so the
+        # English corpus is reached by both arms; the shown query stays the rider's own words.
+        code = locale.strip().lower()
+        english = translate(query, code) if self._retrieval.translate_query and code != "en" else []
+        effective = f"{query} {' '.join(english)}" if english else query
         try:
-            vector = embedder.embed_queries([query[:MAX_QUERY_CHARS]])[0]
+            vector = embedder.embed_queries([effective[:MAX_QUERY_CHARS]])[0]
             hits = index.search(
-                query,
+                effective,
                 vector,
                 k=k,
                 locales=locales_for(locale),

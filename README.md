@@ -180,6 +180,7 @@ uv run vehicle-mcp-index build \
 | `VEHICLE_MCP_RAG_FTS_POOL` / `VEHICLE_MCP_RAG_VECTOR_POOL_MIN` | `50` / `30` | Candidate pool size per arm |
 | `VEHICLE_MCP_RAG_LEXICAL_TOP_N` | `2` | Top BM25 groups that survive on lexical evidence alone |
 | `VEHICLE_MCP_RAG_MIN_SIMILARITY` | the embedder's floor | Cosine floor for a vector hit |
+| `VEHICLE_MCP_RAG_TRANSLATE_QUERY` | `1` | Append the dictionary translation of a Turkish (`tr`) query to it before retrieval; `0` turns it off |
 | `VEHICLE_MCP_RAG_USE_PREFIXES` | `1` | e5 `query: ` prefix; must match the index (`build --no-prefixes` drops `passage: `) |
 
 The `VEHICLE_MCP_RAG_*` settings are tuning knobs for `vehicle-mcp-index eval` (the same values
@@ -218,6 +219,12 @@ index. BM25 carries part numbers, stemmed Turkish roots and signal names; vector
 paraphrases and cross-lingual matches. `locale` searches that language, language-neutral chunks
 and English (the corpus is mostly English and the model is multilingual); `any` searches
 everything.
+
+A Turkish query (`locale: "tr"`) is first extended with English terms from the `translations`
+table in `locales/tr.json` (a deterministic dictionary lookup on folded tokens, prefix entries
+for inflected words; no model, no network). The extended text feeds both the embedding and the
+BM25 arm, so the mostly English corpus is reached by both; the `query` echoed in the result is
+the rider's own text. English and other locales are unchanged.
 
 Evaluate retrieval quality on a built index with:
 
