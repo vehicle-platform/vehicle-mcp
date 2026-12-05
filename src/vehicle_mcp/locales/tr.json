@@ -446,6 +446,15 @@
     "repo": ["repository"],
     "repoda": ["repository"],
     "yay": ["spring"],
-    "yaylar*": ["spring"]
+    "yaylar*": ["spring"],
+    "dikis makine*": ["sewing machine"],
+    "tak tak": ["clunk"],
+    "kuyruk*": ["tail", "rear end"],
+    "sase*": ["chassis", "frame"],
+    "devreye gir*": ["engage", "kick in"],
+    "yandi": ["came on", "lit up"],
+    "bos al*": ["neutral", "shift to neutral"],
+    "kol": ["lever"],
+    "kolu": ["lever"]
   }
 }

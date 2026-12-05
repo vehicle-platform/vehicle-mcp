@@ -132,3 +132,20 @@ Reading: the structural fix removes most data-only rank-1 hits and lifts Turkish
 | holdout (n = 62) | tr | before / after | 0.210 / 0.323 | 0.387 / 0.468 | 0.277 / 0.383 |
 
 English is unchanged because the translation applies to non-English locales only. Weak-query noise for Turkish on `tune` rose from 1.30 to 1.50 hits per out-of-domain query. `tune` and `test` are small (76 and 36), so treat single-digit point changes as noise; the Turkish R@5 gain on `test` is 9 of 36 queries. The dictionary covers fault and platform vocabulary and does not handle idioms ("sewing machine"-style similes) or unseen jargon.
+
+### 2026-12-06: Turkish floor, hybrid weight sweep, dictionary additions (T84)
+
+- **Provenance:** synthetic (the authored queries of this directory; no ride or personal data).
+- **Corpus and protocol:** fault catalog from a local `vehicle-server` plus `vehicle-defs/docs/ideas` (773 chunks, the docs grew since 2026-12-02), `--exclude-holdout` index, model `intfloat/multilingual-e5-small@614241f622f5`. Every parameter was chosen on `tune` only (n = 76 answerable + 10 weak per locale); `test` (n = 36) was evaluated once for the tuned arm and once for the shipped default. Raw sweep tables (defs PR #263): `vehicle-defs/docs/test-results/rag/2026-12-06-tr-floor-sweep/`.
+- **Sweep result (tune; figures before the dictionary entries, the committed sweep files include them and are about 0.01 higher):** `rrf_k` (10 to 100) changes nothing for Turkish (rank ties only). Weighting FTS above vector (2:1) lifts Turkish R@1 0.592 to 0.632 but costs English R@1 0.842 to 0.803, so it only makes sense per locale. A cosine floor of 0.86 cuts Turkish weak-query hits 1.50 to 0.40 for -0.013 R@5; a wider lexical gate (`lexical_top_n` 5) lifts Turkish R@5 0.776 to 0.882 but adds weak hits, which the floor offsets. Selected Turkish combination: `min_similarity` 0.86, `fts_weight` 2.0, `lexical_top_n` 5.
+- **Change:** `RetrievalSettings.locale_overrides` (per-locale `min_similarity`, `fts_weight`, `lexical_top_n`), applied by `KnowledgeSearch` for the query locale; explicit constructor arguments still win. The tuned Turkish values are **opt-in**: `VEHICLE_MCP_RAG_LOCALE_OVERRIDES=1` (or any `VEHICLE_MCP_RAG_TR_MIN_SIMILARITY` / `_TR_FTS_WEIGHT` / `_TR_LEXICAL_TOP_N`), `eval --locale-overrides`. Default behaviour is unchanged. Nine plain-translation dictionary entries were added (sewing machine, clunk, tail, chassis, engage, came on, neutral, lever) for `tune` misses.
+
+| Split | Locale | Before (2026-12-06 corpus, #52 dictionary) | Default after (dictionary entries) | Tuned overrides on |
+|---|---|---|---|---|
+| tune (n = 76) | en | R@1 0.842, R@5 0.987, MRR 0.901 | unchanged | unchanged |
+| tune (n = 76) | tr | R@1 0.592, R@5 0.776, MRR 0.671, weak 1.50 | R@1 0.592, R@5 0.789, MRR 0.678, weak 1.50 | R@1 0.605, R@5 0.882, MRR 0.724, weak 1.00 |
+| test (n = 36) | en | R@1 0.611, R@5 0.917, MRR 0.750 | unchanged | unchanged |
+| test (n = 36) | tr | R@1 0.333, R@5 0.667, MRR 0.461, weak 2.00 | unchanged | R@1 0.250, R@5 0.583, MRR 0.394, weak 2.50 |
+| holdout (n = 62) | tr | R@1 0.323, R@5 0.484, MRR 0.386 | unchanged | R@1 0.306, R@5 0.597, MRR 0.421 |
+
+Reading: the tuned Turkish settings improve `tune` and holdout R@5 but lose three `test` queries at rank 1 and two at rank 5 (n = 36, so inside noise, but the sign disagrees with `tune`), so they stay opt-in until more Turkish queries exist. The English-only corpus remains the limit: the remaining Turkish misses are mostly `docs/ideas` sections and symptom queries the dictionary cannot bridge.

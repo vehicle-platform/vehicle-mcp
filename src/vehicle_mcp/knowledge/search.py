@@ -92,8 +92,9 @@ class KnowledgeSearch:
             lambda: OnnxE5Embedder(default_model_dir(env), use_prefixes=cfg.use_prefixes)
         )
         self._embedder: Embedder | None = None
-        self._lexical_top_n = cfg.lexical_top_n if lexical_top_n is None else lexical_top_n
-        self._min_similarity = cfg.min_similarity if min_similarity is None else min_similarity
+        # Explicit arguments win over the per-locale settings, which win over the base settings.
+        self._lexical_top_n = lexical_top_n
+        self._min_similarity = min_similarity
 
     def _get_embedder(self) -> Embedder:
         if self._embedder is None:
@@ -102,17 +103,23 @@ class KnowledgeSearch:
 
     def search(self, query: str, locale: str = "en", k: int = DEFAULT_K) -> dict[str, Any]:
         base: dict[str, Any] = {"kind": "knowledge_search", "query": query[:MAX_QUERY_CHARS]}
+        code = locale.strip().lower()
+        cfg = self._retrieval.for_locale(code)
         try:
             embedder = self._get_embedder()
-            index = open_index(self._db_path, model_id=embedder.model_id, retrieval=self._retrieval)
+            index = open_index(self._db_path, model_id=embedder.model_id, retrieval=cfg)
         except KnowledgeUnavailable as exc:
             return {**base, "available": False, "reason": str(exc)}
         floor = (
-            self._min_similarity if self._min_similarity is not None else embedder.min_similarity
+            self._min_similarity
+            if self._min_similarity is not None
+            else cfg.min_similarity
+            if cfg.min_similarity is not None
+            else embedder.min_similarity
         )
+        top_n = self._lexical_top_n if self._lexical_top_n is not None else cfg.lexical_top_n
         # A non-English query also carries its dictionary translation (matching.translate), so the
         # English corpus is reached by both arms; the shown query stays the rider's own words.
-        code = locale.strip().lower()
         english = translate(query, code) if self._retrieval.translate_query and code != "en" else []
         effective = f"{query} {' '.join(english)}" if english else query
         try:
@@ -122,7 +129,7 @@ class KnowledgeSearch:
                 vector,
                 k=k,
                 locales=locales_for(locale),
-                lexical_top_n=self._lexical_top_n,
+                lexical_top_n=top_n,
                 stem_tr=locale.strip().lower() == "tr",
                 min_similarity=floor,
             )

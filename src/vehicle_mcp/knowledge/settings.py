@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 DB_ENV = "VEHICLE_MCP_KNOWLEDGE_DB"
@@ -20,6 +20,10 @@ MIN_SIMILARITY_ENV = "VEHICLE_MCP_RAG_MIN_SIMILARITY"
 USE_PREFIXES_ENV = "VEHICLE_MCP_RAG_USE_PREFIXES"
 DATA_ONLY_WEIGHT_ENV = "VEHICLE_MCP_RAG_DATA_ONLY_WEIGHT"
 TRANSLATE_QUERY_ENV = "VEHICLE_MCP_RAG_TRANSLATE_QUERY"
+LOCALE_OVERRIDES_ENV = "VEHICLE_MCP_RAG_LOCALE_OVERRIDES"
+TR_MIN_SIMILARITY_ENV = "VEHICLE_MCP_RAG_TR_MIN_SIMILARITY"
+TR_FTS_WEIGHT_ENV = "VEHICLE_MCP_RAG_TR_FTS_WEIGHT"
+TR_LEXICAL_TOP_N_ENV = "VEHICLE_MCP_RAG_TR_LEXICAL_TOP_N"
 
 DEFAULT_RRF_K = 60
 DEFAULT_FTS_WEIGHT = 1.0
@@ -30,6 +34,15 @@ DEFAULT_LEXICAL_TOP_N = 2
 DEFAULT_USE_PREFIXES = True
 DEFAULT_DATA_ONLY_WEIGHT = 0.25  # chosen on the tune split (G8-3c)
 DEFAULT_TRANSLATE_QUERY = True  # dictionary query translation for non-English locales
+
+# Turkish retrieval (T84), chosen on the `tune` split only (tests/retrieval_eval/README.md):
+# a stricter cosine floor (fewer weak passages for out-of-domain Turkish queries), a heavier
+# BM25 arm (the dictionary translation gives it more to match) and a wider lexical gate.
+# OFF by default: it helped `tune` and `holdout` but not the frozen `test` split, so it is an
+# opt-in (`VEHICLE_MCP_RAG_LOCALE_OVERRIDES=1`, or any `VEHICLE_MCP_RAG_TR_*` variable).
+DEFAULT_TR_MIN_SIMILARITY = 0.86
+DEFAULT_TR_FTS_WEIGHT = 2.0
+DEFAULT_TR_LEXICAL_TOP_N = 5
 
 MODEL_NAME = "intfloat/multilingual-e5-small"  # MIT
 # Exact revision of the model owner's own repository (the ONNX export lives there).
@@ -78,6 +91,39 @@ def default_db_path(env: Mapping[str, str] | None = None) -> Path:
 
 
 @dataclass(frozen=True)
+class LocaleOverride:
+    """Per-locale replacements of the base retrieval settings (`None` keeps the base value)."""
+
+    min_similarity: float | None = None
+    fts_weight: float | None = None
+    lexical_top_n: int | None = None
+
+    def __post_init__(self) -> None:
+        sim = self.min_similarity
+        if sim is not None and (isinstance(sim, bool) or not math.isfinite(sim) or abs(sim) > 1.0):
+            raise ValueError(f"min_similarity must be a finite number in [-1, 1], got {sim!r}")
+        weight = self.fts_weight
+        if weight is not None and (
+            isinstance(weight, bool) or not math.isfinite(weight) or weight < 0.0
+        ):
+            raise ValueError(f"fts_weight must be a finite number >= 0, got {weight!r}")
+        top_n = self.lexical_top_n
+        if top_n is not None and (isinstance(top_n, bool) or top_n < 0):
+            raise ValueError(f"lexical_top_n must be an integer >= 0, got {top_n!r}")
+
+
+def tuned_locale_overrides() -> dict[str, LocaleOverride]:
+    """The tune-selected per-locale settings (opt-in, see above)."""
+    return {
+        "tr": LocaleOverride(
+            min_similarity=DEFAULT_TR_MIN_SIMILARITY,
+            fts_weight=DEFAULT_TR_FTS_WEIGHT,
+            lexical_top_n=DEFAULT_TR_LEXICAL_TOP_N,
+        )
+    }
+
+
+@dataclass(frozen=True)
 class RetrievalSettings:
     """Tuneable parameters of existing hybrid retrieval (defaults reproduce baseline exactly)."""
 
@@ -91,6 +137,24 @@ class RetrievalSettings:
     use_prefixes: bool = DEFAULT_USE_PREFIXES
     data_only_weight: float = DEFAULT_DATA_ONLY_WEIGHT
     translate_query: bool = DEFAULT_TRANSLATE_QUERY
+    locale_overrides: dict[str, LocaleOverride] = field(default_factory=dict)
+
+    def for_locale(self, locale: str) -> RetrievalSettings:
+        """The settings for one query locale: the base values with its override applied."""
+        override = self.locale_overrides.get(locale.strip().lower())
+        if override is None:
+            return self
+        return replace(
+            self,
+            min_similarity=(
+                self.min_similarity if override.min_similarity is None else override.min_similarity
+            ),
+            fts_weight=self.fts_weight if override.fts_weight is None else override.fts_weight,
+            lexical_top_n=(
+                self.lexical_top_n if override.lexical_top_n is None else override.lexical_top_n
+            ),
+            locale_overrides={},
+        )
 
     def __post_init__(self) -> None:
         if isinstance(self.rrf_k, bool) or self.rrf_k <= 0:
@@ -153,6 +217,18 @@ def load_retrieval_settings(env: Mapping[str, str] | None = None) -> RetrievalSe
     min_sim: float | None = None
     if raw_min_sim:
         min_sim = _parse_float_env(source, MIN_SIMILARITY_ENV, 0.0)
+    overrides: dict[str, LocaleOverride] = {}
+    tr_vars = (TR_MIN_SIMILARITY_ENV, TR_FTS_WEIGHT_ENV, TR_LEXICAL_TOP_N_ENV)
+    explicit = any(source.get(v, "").strip() for v in tr_vars)
+    if _parse_bool_env(source, LOCALE_OVERRIDES_ENV, explicit):
+        tr_sim = DEFAULT_TR_MIN_SIMILARITY
+        if source.get(TR_MIN_SIMILARITY_ENV, "").strip():
+            tr_sim = _parse_float_env(source, TR_MIN_SIMILARITY_ENV, DEFAULT_TR_MIN_SIMILARITY)
+        overrides["tr"] = LocaleOverride(
+            min_similarity=tr_sim,
+            fts_weight=_parse_float_env(source, TR_FTS_WEIGHT_ENV, DEFAULT_TR_FTS_WEIGHT),
+            lexical_top_n=_parse_int_env(source, TR_LEXICAL_TOP_N_ENV, DEFAULT_TR_LEXICAL_TOP_N),
+        )
     return RetrievalSettings(
         rrf_k=_parse_int_env(source, RRF_K_ENV, DEFAULT_RRF_K),
         fts_weight=_parse_float_env(source, FTS_WEIGHT_ENV, DEFAULT_FTS_WEIGHT),
@@ -164,6 +240,7 @@ def load_retrieval_settings(env: Mapping[str, str] | None = None) -> RetrievalSe
         use_prefixes=_parse_bool_env(source, USE_PREFIXES_ENV, DEFAULT_USE_PREFIXES),
         data_only_weight=_parse_float_env(source, DATA_ONLY_WEIGHT_ENV, DEFAULT_DATA_ONLY_WEIGHT),
         translate_query=_parse_bool_env(source, TRANSLATE_QUERY_ENV, DEFAULT_TRANSLATE_QUERY),
+        locale_overrides=overrides,
     )
 
 
