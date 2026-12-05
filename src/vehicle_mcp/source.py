@@ -97,6 +97,10 @@ class HistorySource(Protocol):
         """The GET /faults/{id} shape (displayable entries only): `defs_version`,
         `vehicle` and `entry`."""
 
+    def related(self, *, kind: str, node_id: str, depth: int, limit: int) -> Any:
+        """The GET /kg/related shape (T61): `defs_version`, `node`, `depth`, `total`,
+        `truncated`, `neighbours` and `data_only`; an unknown node raises FaultNotAvailable."""
+
     def ride_marks(self, session_id: str) -> Any:
         """The GET /rides/{id}/marks shape: `ride_id`, `start_utc_ms`, `end_utc_ms`
         and `marks` entries with `id`, `t_utc`, `kind` and optional `note`."""

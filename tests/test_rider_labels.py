@@ -171,6 +171,7 @@ def _all_tool_outputs(tmp_path: Path) -> dict[str, list[Any]]:
         "get_ride_marks": [tools.get_ride_marks("s1")],
         "list_fault_catalog": [tools.list_fault_catalog()],
         "get_fault": [tools.get_fault(FAULT_ENTRY["id"])],
+        "get_related": [tools.get_related("signal", "did.COOLANT_TEMP", 2)],
         "get_data_card": [
             tools.get_data_card("coolant", "hot"),
             tools.get_data_card("ride", "hot"),

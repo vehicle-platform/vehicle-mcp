@@ -421,6 +421,38 @@ class FakeVehicleServer:
         self.marks_by_session = copy.deepcopy(MARKS_BY_SESSION)
         self.rides_payload = copy.deepcopy(RIDES_PAYLOAD)
 
+    def _related(self, request: httpx.Request) -> httpx.Response:
+        if not self.supports_faults:
+            return httpx.Response(404, json={"detail": "Not Found"})
+        q = request.url.params
+        if q["id"] == "NOPE":
+            return httpx.Response(404, json={"detail": "unknown node: fault 'NOPE'"})
+        count = 60 if q["id"] == "BIG" else 2
+        rows = [
+            {
+                "kind": "fault",
+                "id": f"F-{i:03d}",
+                "edge": "symptom_signal",
+                "direction": "in",
+                "depth": 1,
+                "source": f"faults/catalog.yaml#F-{i:03d}",
+                "status": "confirmed",
+            }
+            for i in range(count)
+        ]
+        return httpx.Response(
+            200,
+            json={
+                "defs_version": "0.36.0",
+                "node": {"kind": q["kind"], "id": q["id"]},
+                "depth": int(q["depth"]),
+                "total": count,
+                "truncated": count > int(q["limit"]),
+                "neighbours": rows[: int(q["limit"])] if count > 25 else rows,
+                "data_only": 1,
+            },
+        )
+
     def handler(self, request: httpx.Request) -> httpx.Response:
         assert request.method == "GET", f"unexpected {request.method} {request.url}"
         self.requests.append(request)
@@ -432,7 +464,7 @@ class FakeVehicleServer:
             return self._rides()
         if len(parts) == 3 and parts[0] == "rides" and parts[2] == "marks":
             return self._ride_marks(parts[1])
-        if parts and parts[0] == "faults":
+        if parts and parts[0] in ("faults", "kg"):
             return self._faults(request, parts)
 
         if len(parts) == 3 and parts[0] == "sessions":
@@ -462,6 +494,8 @@ class FakeVehicleServer:
         return httpx.Response(404, json={"detail": f"unknown path: {request.url.path}"})
 
     def _faults(self, request: httpx.Request, parts: list[str]) -> httpx.Response:
+        if parts == ["kg", "related"]:
+            return self._related(request)
         if not self.supports_faults:
             return httpx.Response(404, json={"detail": "Not Found"})
         if len(parts) == 1:

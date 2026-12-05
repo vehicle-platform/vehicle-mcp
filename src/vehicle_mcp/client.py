@@ -294,6 +294,20 @@ class VehicleServerClient:
                 raise FaultNotAvailable(f"fault {fault_id!r} is not available: {detail}") from None
             raise
 
+    def related(self, *, kind: str, node_id: str, depth: int, limit: int) -> Any:
+        params = {"kind": kind, "id": node_id, "depth": str(depth), "limit": str(limit)}
+        try:
+            return self.get_json("/kg/related", params)
+        except VehicleServerError as exc:
+            if exc.status_code in {404, 422}:
+                detail = (exc.detail or "").strip().replace(self._settings.api_token, "***")
+                if detail.lower() in {"", "not found", "not found."}:
+                    raise FaultNotAvailable(
+                        "vehicle-server does not expose the knowledge graph route (older server)"
+                    ) from None
+                raise FaultNotAvailable(f"{kind} {node_id!r} is not available: {detail}") from None
+            raise
+
     def ride_marks(self, session_id: str) -> Any:
         try:
             return self.get_json(f"/rides/{quote(session_id, safe='')}/marks")

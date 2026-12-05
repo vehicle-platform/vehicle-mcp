@@ -14,6 +14,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from .matching import TOPIC_KEYS
+from .tools import RELATED_KINDS
 
 MAX_DESCRIPTION_CHARS = 160
 MAX_ARGUMENT_CHARS = 80
@@ -40,6 +41,9 @@ DESCRIPTIONS: dict[str, str] = {
     ),
     "list_fault_catalog": "List possible faults from the catalog. NOT detected faults.",
     "get_fault": "Read one catalog fault in full: cause and advice. Not a diagnosis.",
+    "get_related": (
+        "Defs graph neighbours of a signal, fault, category or complaint, with sources."
+    ),
     "get_data_card": (
         "The ride's numbers for a topic (coolant, battery, idle, "
         "speed, rpm, fuel...). Latest ride by default."
@@ -65,6 +69,7 @@ ARGUMENTS: dict[str, dict[str, str]] = {
     "query_ride_history": {"start_date": "YYYY-MM-DD.", "end_date": "YYYY-MM-DD."},
     "list_fault_catalog": {"subsystem": "Optional, e.g. cooling."},
     "get_fault": {"fault_id": "Id from list_fault_catalog."},
+    "get_related": {"node_id": "Name or id, e.g. did.COOLANT_TEMP.", "depth": "1 or 2."},
     "get_data_card": {"session_id": "Omit for the latest ride."},
     "check_symptom": {
         "complaint": "The rider's own words.",
@@ -88,6 +93,7 @@ ARGUMENTS: dict[str, dict[str, str]] = {
 # argument name -> allowed values, published as a JSON-schema enum.
 ENUMS: dict[str, dict[str, list[str]]] = {
     "get_data_card": {"topic": list(TOPIC_KEYS)},
+    "get_related": {"kind": list(RELATED_KINDS)},
 }
 
 

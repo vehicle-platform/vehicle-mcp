@@ -214,6 +214,19 @@ def _stat_quantities(
     ]
 
 
+RELATED_KINDS = (
+    "signal",
+    "category",
+    "subsystem",
+    "fault",
+    "complaint",
+    "check",
+    "alert_rule",
+)
+MAX_RELATED_DEPTH = 2
+MAX_RELATED = 25
+MAX_NODE_ID_CHARS = 120
+
 _FAULT_NOTE = (
     "Catalog lookup only, not a diagnosis. If advise_stop is true, tell the rider to stop "
     "safely and have the motorcycle inspected; never say that riding on is safe (D-084)."
@@ -584,6 +597,42 @@ class VehicleTools:
             "vehicle": payload.get("vehicle"),
             "entry": payload["entry"],
             "note": _FAULT_NOTE,
+        }
+
+    def get_related(self, kind: str, node_id: str, depth: int = 1) -> dict[str, Any]:
+        """Neighbours of one defs node in the knowledge graph (signal, category, subsystem,
+        fault, complaint, check, alert_rule), each with its edge type, direction and defs
+        source file. Relations stated in defs only; never a diagnosis. Unconfirmed faults
+        are counted in data_only, never named. If unavailable the result has
+        available=false and a reason; relay it, do not guess.
+        """
+        if kind not in RELATED_KINDS:
+            raise ToolError(f"kind must be one of {list(RELATED_KINDS)}")
+        if not node_id.strip() or len(node_id) > MAX_NODE_ID_CHARS:
+            raise ToolError("node_id must be 1 to 120 characters")
+        depth = max(1, min(depth, MAX_RELATED_DEPTH))
+        try:
+            payload = self._source.related(
+                kind=kind, node_id=node_id.strip(), depth=depth, limit=MAX_RELATED
+            )
+        except FaultNotAvailable as exc:
+            return {"available": False, "reason": str(exc), "note": _FAULT_NOTE}
+        except SourceError as exc:
+            raise ToolError(str(exc)) from None
+        if not isinstance(payload, dict) or not isinstance(payload.get("neighbours"), list):
+            raise ToolError("vehicle-server returned an unexpected knowledge graph response")
+        rows = [n for n in payload["neighbours"] if isinstance(n, dict)]
+        shown = rows[:MAX_RELATED]
+        return {
+            "available": True,
+            "defs_version": payload.get("defs_version"),
+            "node": payload.get("node"),
+            "depth": depth,
+            "count": len(shown),
+            "truncated": bool(payload.get("truncated")) or len(rows) > len(shown),
+            "neighbours": shown,
+            "data_only": payload.get("data_only", 0),
+            "note": "Relations stated in vehicle-defs, not detected faults. " + _FAULT_NOTE,
         }
 
     def list_series(self, session_id: str) -> dict[str, Any]:
