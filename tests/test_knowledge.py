@@ -1168,3 +1168,86 @@ def test_translate_query_setting_reads_the_environment() -> None:
     assert load_retrieval_settings({}).translate_query is True
     off = load_retrieval_settings({"VEHICLE_MCP_RAG_TRANSLATE_QUERY": "0"})
     assert off.translate_query is False
+
+
+def test_locale_overrides_are_off_by_default_and_opt_in_by_environment() -> None:
+    from vehicle_mcp.knowledge.settings import (
+        DEFAULT_TR_FTS_WEIGHT,
+        DEFAULT_TR_LEXICAL_TOP_N,
+        DEFAULT_TR_MIN_SIMILARITY,
+        LocaleOverride,
+        load_retrieval_settings,
+    )
+
+    assert RetrievalSettings().locale_overrides == {}
+    assert load_retrieval_settings({}).locale_overrides == {}
+    assert load_retrieval_settings({"VEHICLE_MCP_RAG_LOCALE_OVERRIDES": "0"}).locale_overrides == {}
+    on = load_retrieval_settings({"VEHICLE_MCP_RAG_LOCALE_OVERRIDES": "1"})
+    assert on.locale_overrides == {
+        "tr": LocaleOverride(
+            DEFAULT_TR_MIN_SIMILARITY, DEFAULT_TR_FTS_WEIGHT, DEFAULT_TR_LEXICAL_TOP_N
+        )
+    }
+    # a single tr variable enables the override and changes only that value
+    one = load_retrieval_settings({"VEHICLE_MCP_RAG_TR_MIN_SIMILARITY": "0.9"})
+    assert one.locale_overrides["tr"].min_similarity == 0.9
+    assert one.locale_overrides["tr"].lexical_top_n == DEFAULT_TR_LEXICAL_TOP_N
+    # an explicit off wins over a tr variable
+    off = load_retrieval_settings(
+        {"VEHICLE_MCP_RAG_LOCALE_OVERRIDES": "0", "VEHICLE_MCP_RAG_TR_FTS_WEIGHT": "3"}
+    )
+    assert off.locale_overrides == {}
+    with pytest.raises(ValueError, match="MIN_SIMILARITY"):
+        load_retrieval_settings({"VEHICLE_MCP_RAG_TR_MIN_SIMILARITY": "high"})
+
+
+def test_for_locale_applies_only_the_matching_override() -> None:
+    from vehicle_mcp.knowledge.settings import LocaleOverride
+
+    base = RetrievalSettings(
+        lexical_top_n=2,
+        locale_overrides={"tr": LocaleOverride(min_similarity=0.9, fts_weight=2.0)},
+    )
+    assert base.for_locale("en") is base
+    tr = base.for_locale(" TR ")
+    assert (tr.min_similarity, tr.fts_weight, tr.lexical_top_n) == (0.9, 2.0, 2)
+    assert tr.locale_overrides == {}
+    for bad in (
+        {"min_similarity": 2.0},
+        {"fts_weight": -1.0},
+        {"lexical_top_n": -1},
+    ):
+        with pytest.raises(ValueError):
+            LocaleOverride(**bad)  # type: ignore[arg-type]
+
+
+def test_turkish_floor_drops_a_weak_passage_only_for_turkish(tmp_path: Path) -> None:
+    from vehicle_mcp.knowledge.settings import LocaleOverride
+
+    db, fake = built_index(tmp_path)
+    plain = KnowledgeSearch(db, embedder_factory=lambda: fake, retrieval=RetrievalSettings())
+    strict = KnowledgeSearch(
+        db,
+        embedder_factory=lambda: fake,
+        retrieval=RetrievalSettings(
+            locale_overrides={"tr": LocaleOverride(min_similarity=1.0, lexical_top_n=0)}
+        ),
+    )
+    query = "supaplardan tıkırtı sesi"
+    assert plain.search(query, "tr", 3)["hits"]
+    floored = strict.search(query, "tr", 3)
+    assert floored["hits"] == []
+    assert "no passage" in floored["reason"]
+    # English is untouched by the Turkish override
+    assert strict.search("tapping sound at idle", "en", 3) == plain.search(
+        "tapping sound at idle", "en", 3
+    )
+    # an explicit constructor floor still wins over the locale override
+    explicit = KnowledgeSearch(
+        db,
+        embedder_factory=lambda: fake,
+        min_similarity=-1.0,
+        lexical_top_n=5,
+        retrieval=strict._retrieval,
+    )
+    assert explicit.search(query, "tr", 3)["hits"]

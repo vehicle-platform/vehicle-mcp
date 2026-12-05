@@ -42,6 +42,7 @@ from .settings import (
     RetrievalSettings,
     default_db_path,
     default_model_dir,
+    tuned_locale_overrides,
 )
 from .sources import CATALOG_SOURCE, DOCS_SOURCE, catalog_chunks, docs_chunks, pdf_chunks
 from .store import Chunk, KnowledgeIndex, create_index
@@ -237,6 +238,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="disable the dictionary translation of non-English queries (baseline arm)",
     )
+    ev.add_argument(
+        "--locale-overrides",
+        action="store_true",
+        help="enable the tuned per-locale settings (Turkish floor, BM25 weight, lexical gate)",
+    )
     ev.add_argument("--model-dir", help="override the model cache directory")
     ev.add_argument("--json", action="store_true", dest="as_json", help="emit JSON report")
     ev.add_argument("--show-misses", action="store_true", help="print non-rank-1 queries")
@@ -299,6 +305,7 @@ def main(
                 use_prefixes=use_prefixes,
                 data_only_weight=args.data_only_weight,
                 translate_query=not args.no_translate_query,
+                locale_overrides=tuned_locale_overrides() if args.locale_overrides else {},
             )
             reports = evaluate_all(
                 db,
