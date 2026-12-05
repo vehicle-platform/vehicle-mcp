@@ -40,6 +40,7 @@ def test_registers_exactly_the_read_only_tools() -> None:
         "get_ride_marks",
         "list_fault_catalog",
         "get_fault",
+        "get_related",
         "get_data_card",
         "check_symptom",
         "explain_context",

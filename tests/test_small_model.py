@@ -22,7 +22,8 @@ from vehicle_mcp.tools import VehicleTools
 # 3500 (that plus 10 %). explain_context adds 369 characters, so the budget grows by 369 + 10 %.
 # The 10 tools before the small-model specs measured 6254 characters.
 # search_knowledge (T60) adds 396 characters, so the budget grows by 396 + 10 % (436).
-SPEC_BUDGET_CHARS = 4342
+# get_related (T61) adds 242 characters, so the budget grows by 242 + 10 % (266).
+SPEC_BUDGET_CHARS = 4608
 
 
 def _client(server: FakeVehicleServer) -> VehicleServerClient:
