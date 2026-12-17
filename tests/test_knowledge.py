@@ -813,8 +813,8 @@ def test_shipped_retrieval_eval_dataset_integrity_and_split() -> None:
 
     en_q, en_w = eval_retrieval.load_query_file(eval_retrieval.DEFAULT_QUERIES_DIR, "en")
     tr_q, tr_w = eval_retrieval.load_query_file(eval_retrieval.DEFAULT_QUERIES_DIR, "tr")
-    assert len(en_q) == len(tr_q) >= 164
-    assert len(en_w) == len(tr_w) >= 12
+    assert len(en_q) == len(tr_q) >= 214
+    assert len(en_w) == len(tr_w) >= 20
     assert len({q.id for q in en_q}) == len(en_q)
     assert len({q.id for q in tr_q}) == len(tr_q)
     assert len({q.query.strip().lower() for q in en_q}) == len(en_q)
@@ -825,10 +825,12 @@ def test_shipped_retrieval_eval_dataset_integrity_and_split() -> None:
     assert [q.split for q in en_w] == [q.split for q in tr_w]
     assert {q.split for q in en_q} == {"tune", "test", "holdout"}
     assert {q.split for q in en_w} == {"tune", "test"}
-    # `test` holds only new G4-7 items: nothing the shipped parameters were chosen on
-    assert all("-g4-" in q.id for q in en_q + tr_q if q.split == "test")
-    assert all("-g4-" in q.id for q in en_w + tr_w if q.split == "test")
-    assert sum(1 for q in en_q if q.split == "test") >= 30
+    # `test` holds only new G4-7 and T84 items: nothing the shipped parameters were chosen on
+    fresh = ("-g4-", "-t84-")
+    assert all(any(f in q.id for f in fresh) for q in en_q + tr_q if q.split == "test")
+    assert all(any(f in q.id for f in fresh) for q in en_w + tr_w if q.split == "test")
+    assert sum(1 for q in en_q if q.split == "test") >= 56
+    assert sum(1 for q in en_q if "-t84-" in q.id) == 40
     assert sum(1 for q in en_q if q.split == "holdout") == 62
     assert all(q.expected for q in en_q)
 
