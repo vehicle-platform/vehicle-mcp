@@ -96,8 +96,9 @@ def _fetch_catalog(client_factory: ClientFactory) -> tuple[Any, bool]:
 def _replace(
     index: KnowledgeIndex, embedder: Embedder, source: str, chunks: list[Chunk], log: Any
 ) -> None:
+    vectors = _embed_all(embedder, chunks)  # the slow part: interrupted here, the old chunks stay
     index.delete_source(source)
-    index.add_chunks(chunks, _embed_all(embedder, chunks))
+    index.add_chunks(chunks, vectors)
     log(f"  {source}: {len(chunks)} chunks")
 
 

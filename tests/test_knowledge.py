@@ -7,6 +7,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -383,6 +384,25 @@ def _run(argv: list[str], source: _CatalogSource | None = None) -> int:
         embedder=FakeEmbedder(),
         client_factory=(lambda: source) if source is not None else None,  # type: ignore[arg-type, return-value]
     )
+
+
+def test_an_interrupted_update_keeps_the_indexed_chunks(tmp_path: Path) -> None:
+    class Interrupted(FakeEmbedder):
+        def embed_passages(self, texts: Sequence[str]) -> list[list[float]]:
+            raise KeyboardInterrupt
+
+    db = tmp_path / "k.sqlite"
+    docs = write_docs(tmp_path / "docs")
+    argv = ["build", "--db", str(db), "--no-catalog", "--docs", str(docs)]
+    assert _run(argv) == 0
+    index = open_index(db, model_id=FakeEmbedder.model_id)
+    before = index.counts_by_source()
+    index.close()
+    with pytest.raises(KeyboardInterrupt):
+        indexer.main(argv, embedder=Interrupted())
+    index = open_index(db, model_id=FakeEmbedder.model_id)
+    assert index.counts_by_source() == before and before["docs"] > 0
+    index.close()
 
 
 def test_build_indexes_catalog_docs_and_a_local_pdf(tmp_path: Path) -> None:
