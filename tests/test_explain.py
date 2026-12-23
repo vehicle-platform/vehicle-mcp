@@ -283,3 +283,13 @@ def test_related_table_names_are_ride_summary_names_not_signals() -> None:
         assert all(name.startswith("ride_") for name in scalars)
         assert all(fragment.islower() for fragment in fragments)
     assert set(explain.RELATED) >= {"coolant", "battery", "speed", "rpm", "idle", "fuel"}
+
+
+def test_the_reading_asks_the_server_once_for_the_statistics() -> None:
+    tools, server = _tools()
+    server.fault_entries = []  # a matching entry reads the signal again for its own card
+    assert tools.explain_context("coolant")["available"] is True
+    asked = [
+        r.url.params.get("signals") for r in server.requests if r.url.path == "/sessions/hot/stats"
+    ]
+    assert asked.count("did.COOLANT_TEMP") == 1
