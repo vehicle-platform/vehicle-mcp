@@ -276,6 +276,18 @@ def test_unconfirmed_hits_never_carry_id_or_wording(tmp_path: Path) -> None:
     assert "did.BATTERY_VOLTAGE" not in data_only[0]["snippet"]
 
 
+def test_a_snippet_shows_the_content_words_not_the_filler_words() -> None:
+    filler = "The bracket is fixed with two bolts and the cover is closed. "
+    answer = "Free play of the clutch lever is measured at the tip. "
+    text = "The clutch cable is routed along the frame. " + filler * 8 + answer + filler * 4
+    shown = snippet(text, "What is the free play of the lever?")
+    assert answer.strip() in shown
+    assert len(shown) <= MAX_SNIPPET_CHARS
+    # nothing but filler words, or no match at all: the passage from its beginning
+    for query in ("what is the", "zebra"):
+        assert snippet(text, query).startswith("The clutch cable")
+
+
 def test_snippets_are_at_most_300_characters(tmp_path: Path) -> None:
     long_text = "word " * 400 + "needle " + "tail " * 200
     assert len(snippet(long_text, "needle")) <= MAX_SNIPPET_CHARS

@@ -77,9 +77,18 @@ def canonical_topic(topic: str) -> str | None:
     for key, (words, _, _) in TOPICS.items():
         if text == key or text in {normalise(w) for w in words}:
             return key
-    tokens = set(text.split())
+    # A multi-word topic word is read as a whole: "average engine speed" is about the engine,
+    # so its "speed" must not select the vehicle speed topic.
+    hits: set[str] = set()
+    rest = f" {text} "
     for key, (words, _, _) in TOPICS.items():
-        if any(normalise(w) in tokens for w in words if " " not in w):
+        for phrase in {normalise(w) for w in words}:
+            if " " in phrase and f" {phrase} " in rest:
+                hits.add(key)
+                rest = rest.replace(f" {phrase} ", " | ")
+    left = set(rest.split())
+    for key, (words, _, _) in TOPICS.items():
+        if key in hits or any(normalise(w) in left for w in words):
             return key
     return None
 
