@@ -40,7 +40,7 @@ answerable queries per locale; nothing was tuned on them.
 The shipped retrieval parameters (`min_similarity`, `lexical_top_n`, see `tuning.json`) were chosen
 on the 42 answerable + 6 weak pre-existing `tune` items and vetoed on the 62 pre-existing `holdout` items. Those
 items are therefore not clean for measurement, so **each old item keeps its original split**
-(`tune` stays `tune`, `holdout` stays `holdout`) and `test` holds **only new G4-7 items**.
+(`tune` stays `tune`, `holdout` stays `holdout`) and `test` holds **only new G4-7 and T84 items**.
 
 The 70 new answerable items and 8 new weak items per locale (ids containing `-g4-`) are split
 50 / 50 into `tune` and `test`, stratified by stratum (`new_catalog`, `new_docs`, new weak), with
@@ -53,10 +53,12 @@ Both locales share the same assignment per paired item.
 | old `holdout` (catalog complaint phrases) | 0 | 0 | 62 | 62 |
 | `new_catalog` | 17 | 18 | 0 | 35 |
 | `new_docs` | 17 | 18 | 0 | 35 |
-| **Answerable total (per locale)** | **76** | **36** | **62** | **174** |
-| weak (out-of-domain), 6 old + 8 new | 10 | 4 | 0 | 14 |
+| T84 catalog | 15 | 15 | 0 | 30 |
+| T84 docs | 5 | 5 | 0 | 10 |
+| **Answerable total (per locale)** | **96** | **56** | **62** | **214** |
+| weak (out-of-domain), 6 old + 8 G4-7 + 6 T84 | 13 | 7 | 0 | 20 |
 
-`test` is small (36 per locale), so differences of a few points between runs are noise.
+`test` is small (56 per locale), so differences of a few points between runs are noise.
 
 ## Evaluation Protocol (Read-Only `test` Rule)
 
@@ -161,3 +163,32 @@ English is unchanged because the translation applies to non-English locales only
 | holdout (n = 62) | tr | R@1 0.323, R@5 0.484, MRR 0.386 | unchanged | R@1 0.306, R@5 0.597, MRR 0.421 |
 
 Reading: the tuned Turkish settings improve `tune` and holdout R@5 but lose three `test` queries at rank 1 and two at rank 5 (n = 36, so inside noise, but the sign disagrees with `tune`), so they stay opt-in until more Turkish queries exist. The English-only corpus remains the limit: the remaining Turkish misses are mostly `docs/ideas` sections and symptom queries the dictionary cannot bridge.
+
+### 2026-12-23: the grown query set, default against the Turkish overrides (T84)
+
+- **Provenance:** synthetic (the authored queries of this directory; no ride or personal data).
+- **Question:** should the opt-in Turkish settings of 2026-12-06 become the default? They were left opt-in because `test` was small and disagreed with `tune`.
+- **Corpus and protocol:** fault catalog from a local `vehicle-server` (commit `67a4334`) plus `vehicle-defs/docs/ideas` (774 chunks), `--exclude-holdout` index, `intfloat/multilingual-e5-small@614241f622f5`. Retrieval code as on `main` (v0.3.0). One deterministic run per arm; nothing was tuned. `overrides` = `eval --locale-overrides`.
+
+| Split | Locale | Arm | R@1 | R@5 | MRR | Weak hits |
+|---|---|---|---:|---:|---:|---:|
+| tune (n = 96) | tr | default | 0.531 | 0.740 | 0.622 | 1.92 |
+| tune (n = 96) | tr | overrides | 0.562 | 0.833 | 0.674 | 0.85 |
+| test (n = 56) | tr | default | 0.357 | 0.661 | 0.465 | 1.43 |
+| test (n = 56) | tr | overrides | 0.268 | 0.625 | 0.409 | 1.57 |
+| holdout (n = 62) | tr | default | 0.323 | 0.484 | 0.386 | - |
+| holdout (n = 62) | tr | overrides | 0.306 | 0.597 | 0.421 | - |
+| tune (n = 96) | en | both | 0.771 | 0.969 | 0.846 | 1.77 |
+| test (n = 56) | en | both | 0.607 | 0.893 | 0.735 | 2.14 |
+| holdout (n = 62) | en | both | 0.565 | 0.839 | 0.671 | - |
+
+Turkish queries won and lost by the overrides, per query:
+
+| Split | Rank 1 won / lost | Top 5 won / lost |
+|---|---:|---:|
+| tune (n = 96) | 4 / 1 | 10 / 1 |
+| test (n = 56) | 2 / 7 | 3 / 5 |
+| test, T84 items only (n = 20) | 1 / 3 | 2 / 1 |
+| holdout (n = 62) | 2 / 3 | 10 / 3 |
+
+Reading: the overrides still help on `tune`, where they were chosen, and still lose rank 1 on `test`; the T84 items alone point the same way at rank 1. Each difference on `test` is a handful of queries, so the size is uncertain, but there is no evidence for making the overrides the default. They stay opt-in. The holdout top-5 gain comes from catalog complaint phrases, which are closer to the catalog's wording than a rider's question.
