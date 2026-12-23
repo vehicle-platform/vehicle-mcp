@@ -408,6 +408,16 @@ def test_data_card_for_coolant_uses_the_latest_ride(hot: VehicleTools) -> None:
     assert all(q["unit"] == "degC" for q in card["signals"][0]["values"])
 
 
+def test_a_card_asks_the_server_once_for_the_statistics() -> None:
+    server = FakeVehicleServer(sessions=HOT_SESSIONS)
+    client = _client(server)
+    try:
+        VehicleTools(client).get_data_card("coolant")
+    finally:
+        client.close()
+    assert [r.url.path for r in server.requests].count("/sessions/hot/stats") == 1
+
+
 def test_data_card_topics_pick_signals_by_server_names(hot: VehicleTools) -> None:
     assert [s["signal"] for s in hot.get_data_card("battery")["signals"]] == ["did.BATTERY_VOLTAGE"]
     assert [s["signal"] for s in hot.get_data_card("rpm")["signals"]] == ["did.ENGINE_SPEED"]

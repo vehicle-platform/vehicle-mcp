@@ -736,6 +736,7 @@ class VehicleTools:
             "p50": entry.get("p50"),
             "p95": entry.get("p95"),
             "duration_ms": duration,
+            "t_last_ms": last,
             "unit": entry.get("unit"),
             "approximate_reason": None,
         }
@@ -995,18 +996,18 @@ class VehicleTools:
         values = self._one_series(payload, signal).get("v") or []
         return values[-1] if values else None
 
-    def _signal_card(self, session_id: str, entry: dict[str, Any]) -> dict[str, Any]:
-        """min / mean / max / last of one series as labelled quantities."""
+    def _signal_card(
+        self, session_id: str, entry: dict[str, Any], raw: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """min / mean / max / last of one series as labelled quantities.
+
+        `raw` is the whole-ride `_raw_stats` when the caller already has it."""
         name = entry["name"]
         unit = entry.get("unit")
-        raw = self._raw_stats(session_id, name)
-        try:
-            payload = self._source.stats(session_id, signals=[name], start_ms=None, end_ms=None)
-            t_last = self._one_series(payload, name).get("t_last_ms")
-        except SourceError:
-            t_last = None
-        raw["last"] = self._last_value(session_id, name, t_last)
-        values = _stat_quantities(name, unit, raw, ("min", "mean", "max", "last"))
+        if raw is None:
+            raw = self._raw_stats(session_id, name)
+        last = self._last_value(session_id, name, raw.get("t_last_ms"))
+        values = _stat_quantities(name, unit, {**raw, "last": last}, ("min", "mean", "max", "last"))
         card: dict[str, Any] = {
             "signal": name,
             "label": _human(name),
@@ -1077,10 +1078,14 @@ class VehicleTools:
         return result
 
     def _need_card(
-        self, session_id: str, entry: dict[str, Any], symptoms: list[Any]
+        self,
+        session_id: str,
+        entry: dict[str, Any],
+        symptoms: list[Any],
+        raw: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         name = entry["name"]
-        card = self._signal_card(session_id, entry)
+        card = self._signal_card(session_id, entry, raw)
         payload = self._call(
             lambda: self._source.series(session_id, signals=[name], max_points=TREND_POINTS)
         )
@@ -1605,8 +1610,8 @@ class VehicleTools:
         signal, unit = entry["name"], entry.get("unit")
         topic = self._explain_topic(signal, query)
 
-        card = self._need_card(session, entry, [])
         raw = self._raw_stats(session, signal)
+        card = self._need_card(session, entry, [], raw)
         this = {m: raw[m] for m in explain.HISTORY_MEASURES}
         try:
             summary = self._source.ride_summary(session)
