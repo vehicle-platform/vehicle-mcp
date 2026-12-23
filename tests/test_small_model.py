@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import random
 from typing import Any
 
 import httpx
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+from tests import support
 from tests.support import FAULT_ENTRY, HOT_SESSIONS, TOKEN, FakeVehicleServer
 from vehicle_mcp import matching
 from vehicle_mcp.client import VehicleServerClient
@@ -466,6 +468,9 @@ def test_trend_and_direction_helpers() -> None:
     assert matching.trend([1, 2, 3, 4, 5, 6, 7, 8]) == "rising"
     assert matching.trend([8, 7, 6, 5, 4, 3, 2, 1]) == "falling"
     assert matching.trend([1, 9, 1, 9, 1, 9, 1, 9]) == "unstable"
+    # min/max buckets of a steady, noisy signal alternate by construction
+    assert matching.trend([1, 9, 1, 9, 1, 9, 1, 9], downsampled=True) == "flat"
+    assert matching.trend([1, 9, 2, 10, 5, 13, 6, 14], downsampled=True) == "rising"
     assert matching.moved_as("up", "rising") is True
     assert matching.moved_as("down", "rising") is False
     assert matching.moved_as("unstable", "unstable") is True
@@ -588,3 +593,46 @@ def test_rare_words_weigh_more_than_frequent_ones() -> None:
 def test_check_symptom_matches_inflected_locale_words(hot: VehicleTools) -> None:
     result = hot.check_symptom("valvuxyzdan zonk geliyor, is there a problem?", locale="zz")
     assert result["matched"][0]["id"] == "F-TEST-ENG"
+
+
+def _minmax(values: list[float], max_points: int) -> list[float]:
+    """The server's reduction: the first minimum and maximum of each bucket, in time order."""
+    buckets, n = max_points // 2, len(values)
+    out: list[float] = []
+    for b in range(buckets):
+        chunk = values[b * n // buckets : (b + 1) * n // buckets]
+        out += [chunk[i] for i in sorted({chunk.index(min(chunk)), chunk.index(max(chunk))})]
+    return out
+
+
+@pytest.mark.parametrize(
+    ("direction", "moved"), [("unstable", None), ("up", False)], ids=["unstable", "up"]
+)
+def test_a_downsampled_steady_signal_is_not_reported_as_unstable(
+    monkeypatch: pytest.MonkeyPatch, direction: str, moved: bool | None
+) -> None:
+    rng = random.Random(1)
+    steady = [90 + rng.gauss(0, 0.2) for _ in range(6000)]
+    reduced = _minmax(steady, 200)
+    assert matching.trend(steady) == "flat"
+    assert matching.trend(reduced) == "unstable"  # why the caller must say it is downsampled
+    entry = {
+        **support.COOLANT_TEMP,
+        "v": reduced,
+        "t_ms": list(range(len(reduced))),
+        "points_total": len(steady),
+        "downsampled": True,
+    }
+    monkeypatch.setitem(support.SERIES_BY_SESSION, "hot", [entry])
+    server = FakeVehicleServer(sessions=HOT_SESSIONS)
+    server.fault_entries[0]["symptoms"] = [{"signal": "did.COOLANT_TEMP", "direction": direction}]
+    client = _client(server)
+    try:
+        tools = VehicleTools(client)
+        card = tools.check_symptom("engine overheating")["matched"][0]["signals"][0]
+        shown = tools.explain_context("coolant")["directions_shown"]
+    finally:
+        client.close()
+    assert card["trend_over_ride"] == "flat"
+    assert card["moved_as_catalog"] is moved
+    assert "unstable" not in shown

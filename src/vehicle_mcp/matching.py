@@ -324,10 +324,12 @@ def best_phrase(
     return best, best_text
 
 
-def trend(values: Sequence[float], threshold: float = 0.1) -> str:
+def trend(values: Sequence[float], threshold: float = 0.1, *, downsampled: bool = False) -> str:
     """rising / falling / flat / unstable over a ride, from first vs last quarter means.
 
-    `unstable` means the sample-to-sample jumps are large against the value range.
+    `unstable` means the sample-to-sample jumps are large against the value range. A
+    `downsampled` series holds the minimum and maximum of each time bucket, so its neighbours
+    always jump, even for a steady signal with sensor noise: it is never called unstable.
     """
     clean = [v for v in values if isinstance(v, (int, float)) and math.isfinite(v)]
     if len(clean) < 4:
@@ -336,7 +338,7 @@ def trend(values: Sequence[float], threshold: float = 0.1) -> str:
     if span == 0:
         return "flat"
     jumps = statistics.fmean(abs(b - a) for a, b in zip(clean, clean[1:], strict=False))
-    if jumps / span > 0.25:
+    if not downsampled and jumps / span > 0.25:
         return "unstable"
     q = max(1, len(clean) // 4)
     change = (statistics.fmean(clean[-q:]) - statistics.fmean(clean[:q])) / span
