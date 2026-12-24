@@ -42,6 +42,8 @@
     "şey",
     "şu"
   ],
+  "complaint_stopwords": ["kaç", "kaçı", "kaçta", "kaçtı", "kaçıncı", "çalışmalı", "olmalı"],
+  "_comment_complaint_stopwords": "like stopwords, but only for the fault catalog phrases (matching.best_phrase)",
   "_comment_suffixes": "Light Turkish inflectional suffix list (longest-first, ASCII-folded) for FTS stemming in knowledge search (G2-2).",
   "suffixes": [
     "lardan",

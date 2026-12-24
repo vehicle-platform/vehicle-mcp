@@ -94,6 +94,10 @@ def name_matches(topic: str, name: str) -> bool:
 _TURKISH_FOLD = str.maketrans({"\u0131": "i", "\u0130": "i", "\u00df": "ss"})
 
 STEM_MIN_PREFIX = 3  # common prefix of two equivalent tokens: at least this many characters ...
+# English words share three letters by chance ("start" / "stalls", "flat" / "flash"), so there
+# the stem needs one more, or the whole shorter word. Its few three-letter stems ("loses" /
+# "losing") are in the English `complaint_synonyms`. Turkish roots of three letters are common.
+STEM_MIN_PREFIX_EN = 4
 STEM_MIN_RATIO = 0.6  # ... and at least this share of the shorter token
 TYPO_MIN_LENGTH = 5  # typo tolerance only for tokens of at least this length ...
 TYPO_MAX_SHORT = 7  # ... and when the shorter token is at most this long (a stem, not a long word)
@@ -108,7 +112,7 @@ def normalise(text: str) -> str:
 
 
 @functools.cache
-def stopwords(locale: str) -> frozenset[str]:
+def stopwords(locale: str, table_name: str = "stopwords") -> frozenset[str]:
     """Filler words of one locale from `locales/<locale>.json`, folded like the text.
 
     An unknown or malformed locale has no stopwords. The locale code is reduced to letters
@@ -119,14 +123,20 @@ def stopwords(locale: str) -> frozenset[str]:
         return frozenset()
     try:
         raw = (resources.files("vehicle_mcp") / "locales" / f"{code}.json").read_text("utf-8")
-        words = json.loads(raw).get("stopwords", [])
+        words = json.loads(raw).get(table_name, [])
     except (OSError, ValueError, AttributeError):
         return frozenset()
     return frozenset(normalise(w) for w in words if isinstance(w, str))
 
 
+def complaint_stopwords(locale: str) -> frozenset[str]:
+    """Question words that would match a catalog word by their stem: the Turkish "how many" is
+    the start of "slips out (of gear)". Not used by the knowledge search."""
+    return stopwords(locale, "complaint_stopwords")
+
+
 @functools.cache
-def synonyms(locale: str) -> dict[str, tuple[str, ...]]:
+def synonyms(locale: str, table_name: str = "synonyms") -> dict[str, tuple[str, ...]]:
     """Token expansions of one locale from the `synonyms` table in `locales/<locale>.json`.
 
     Keys and values are folded like the text. A complaint word listed here also counts as
@@ -138,7 +148,7 @@ def synonyms(locale: str) -> dict[str, tuple[str, ...]]:
         return {}
     try:
         raw = (resources.files("vehicle_mcp") / "locales" / f"{code}.json").read_text("utf-8")
-        table = json.loads(raw).get("synonyms", {})
+        table = json.loads(raw).get(table_name, {})
     except (OSError, ValueError, AttributeError):
         return {}
     result: dict[str, tuple[str, ...]] = {}
@@ -249,7 +259,7 @@ def _within_one_edit(a: str, b: str) -> bool:
     return short[i:] == long_[i + 1 :]
 
 
-def same(a: str, b: str) -> bool:
+def same(a: str, b: str, min_prefix: int = STEM_MIN_PREFIX, typos: bool = True) -> bool:
     """Language-agnostic token equivalence: equal, shared stem, or a one-character typo.
 
     Stem: the common prefix is at least 3 characters and 60 % of the shorter token (so
@@ -257,6 +267,9 @@ def same(a: str, b: str) -> bool:
     5 characters (the shorter at most 7, so two long words that merely share a start do not
     match), the same first character, and their first 5 characters differ by at most one
     edit (substitution, insertion or deletion).
+
+    `min_prefix` raises the 3 characters for a stem that is not the whole shorter token;
+    `typos` False leaves only the stem rule.
     """
     if a == b:
         return True
@@ -264,9 +277,10 @@ def same(a: str, b: str) -> bool:
     prefix = 0
     while prefix < short and a[prefix] == b[prefix]:
         prefix += 1
-    if prefix >= STEM_MIN_PREFIX and prefix >= STEM_MIN_RATIO * short:
+    needed = STEM_MIN_PREFIX if prefix == short else min_prefix
+    if prefix >= needed and prefix >= STEM_MIN_RATIO * short:
         return True
-    if TYPO_MIN_LENGTH <= short <= TYPO_MAX_SHORT and a[0] == b[0]:
+    if typos and TYPO_MIN_LENGTH <= short <= TYPO_MAX_SHORT and a[0] == b[0]:
         return _within_one_edit(a[:TYPO_WINDOW], b[:TYPO_WINDOW])
     return False
 
@@ -280,6 +294,8 @@ class PhraseIndex:
 
     def __init__(self, phrases: Iterable[str], locales: Sequence[str] = ()) -> None:
         self.locales = tuple(locales)
+        english = all(locale == "en" for locale in self.locales)
+        self.min_prefix = STEM_MIN_PREFIX_EN if english else STEM_MIN_PREFIX
         token_sets = [set(tokens(p, self.locales)) for p in phrases]
         token_sets = [t for t in token_sets if t]
         count = len(token_sets)
@@ -288,6 +304,20 @@ class PhraseIndex:
             for token in token_set:
                 df[token] = df.get(token, 0) + 1
         self.weights = {t: math.log(1 + count / n) for t, n in df.items()}
+        self._known: dict[str, bool] = {}
+
+    def known(self, token: str) -> bool:
+        """A word of the catalog, by its stem: it is spelled right, so it is not a typo of
+        another catalog word ("change" is not "charge")."""
+        if token not in self._known:
+            self._known[token] = any(
+                same(token, w, self.min_prefix, typos=False) for w in self.weights
+            )
+        return self._known[token]
+
+    def matches(self, phrase_token: str, complaint_token: str) -> bool:
+        typos = not self.known(complaint_token)
+        return same(phrase_token, complaint_token, self.min_prefix, typos)
 
     def weight(self, token: str) -> float:
         # A token the index never saw (cannot happen for catalog phrases) counts as rare.
@@ -299,12 +329,15 @@ def phrase_score(complaint: Sequence[str], phrase: Sequence[str], index: PhraseI
 
     The complaint's extra words are free (a long question is not punished). At least one
     covered token must weigh at least the median weight of the phrase's own tokens, so a
-    match made only of the phrase's commonest words ("engine", "starts") scores 0.0.
+    match made only of the phrase's commonest words ("engine", "starts") scores 0.0. A
+    phrase of two words needs both.
     """
     wanted = set(phrase)
     if not complaint or not wanted:
         return 0.0
-    covered = [p for p in wanted if any(same(p, c) for c in set(complaint))]
+    covered = [p for p in wanted if any(index.matches(p, c) for c in set(complaint))]
+    if len(wanted) == 2 and len(covered) < 2:
+        return 0.0  # half of "gear slipping" is another complaint ("chain slipping")
     median = statistics.median(index.weight(p) for p in wanted)
     if not covered or max(index.weight(p) for p in covered) < median:
         return 0.0
@@ -315,7 +348,12 @@ def best_phrase(
     complaint: str, phrases: Iterable[str], index: PhraseIndex
 ) -> tuple[float, str | None]:
     """The best coverage score of a complaint against catalog phrases, with the phrase."""
-    c_tokens = expand(tokens(complaint, index.locales), index.locales)
+    asking = set().union(*(complaint_stopwords(loc) for loc in ("en", *index.locales)))
+    words = [w for w in tokens(complaint, index.locales) if w not in asking]
+    c_tokens = expand(words, index.locales)
+    for locale in dict.fromkeys(("en", *index.locales)):
+        table = synonyms(locale, "complaint_synonyms")
+        c_tokens += [s for word in words for s in table.get(word, ())]
     best, best_text = 0.0, None
     for phrase in phrases:
         score = phrase_score(c_tokens, tokens(phrase, index.locales), index)

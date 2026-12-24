@@ -547,6 +547,57 @@ def test_same_stems_typos_and_negatives() -> None:
     assert not matching.same("valves", "valxyz")  # prefix below 60 % of the shorter
 
 
+def test_english_words_need_more_than_three_shared_letters() -> None:
+    en = matching.STEM_MIN_PREFIX_EN
+    for a, b in (
+        ("start", "stalls"),
+        ("chain", "charging"),
+        ("flat", "flash"),
+        ("warm", "warning"),
+    ):
+        assert matching.same(a, b)  # the general rule, kept for three-letter roots
+        assert not matching.same(a, b, en)
+    assert matching.same("noise", "noises", en)
+    assert matching.same("hot", "hotter", en)  # the whole shorter word
+
+
+def test_a_start_complaint_is_not_a_stall_and_a_chain_is_not_the_charging() -> None:
+    phrases = ["stalls when hot", "hard to start when hot", "battery not charging"]
+    index = matching.PhraseIndex([*phrases, "chain is loose", "loses power uphill"], ("en", "en"))
+
+    def score(complaint: str, phrase: str) -> float:
+        return matching.best_phrase(complaint, [phrase], index)[0]
+
+    assert score("The bike does not start when hot", phrases[0]) < 0.55
+    assert score("The bike does not start when hot", phrases[1]) > 0.55
+    assert score("My chain is noisy", phrases[2]) == 0.0
+    # Three-letter stems and riders' words come from the table of complaint synonyms.
+    assert score("It is losing power uphill", "loses power uphill") == 1.0
+    assert score("It dies when hot", phrases[0]) == 1.0
+    assert "stalls" not in matching.expand(["dies"], ("en",))  # the knowledge search is unchanged
+
+
+def test_a_how_many_question_is_not_a_gear_slipping_out() -> None:
+    phrase = "vites kaçırıyor"
+    index = matching.PhraseIndex([phrase, "lastik havası düşük", "vites sert"], ("en", "tr"))
+    assert matching.best_phrase("Lastik basıncım kaç?", [phrase], index)[0] == 0.0
+    assert matching.best_phrase("Vites kaçırıyor", [phrase], index)[0] == 1.0
+    # "At how many degrees should the engine run?" is not "the engine does not run".
+    dead = "motor birden çalışmıyor"
+    index = matching.PhraseIndex([dead, "motor ısınıyor", "vites sert"], ("en", "tr"))
+    asked = matching.best_phrase("Motor kaç derecede çalışmalı?", [dead], index)[0]
+    assert asked < 0.55 < matching.best_phrase("motor çalışmıyor", [dead], index)[0]
+    assert "kac" not in matching.stopwords("tr")  # the knowledge search is unchanged
+
+
+def test_a_catalog_word_is_not_a_typo_of_another() -> None:
+    phrases = ["battery not charging", "grinding gear changes", "oil light on"]
+    index = matching.PhraseIndex(phrases, ("en", "en"))
+    assert matching.best_phrase("When should I change the oil?", [phrases[0]], index)[0] == 0.0
+    assert matching.best_phrase("grinding gear change", [phrases[1]], index)[0] == 1.0
+    assert matching.best_phrase("grinding gear chenges", [phrases[1]], index)[0] == 1.0  # a typo
+
+
 def test_stopwords_come_from_locale_files() -> None:
     assert "the" in matching.stopwords("en")
     assert matching.stopwords("en-GB") == matching.stopwords("engb")  # letters only
@@ -588,3 +639,11 @@ def test_rare_words_weigh_more_than_frequent_ones() -> None:
 def test_check_symptom_matches_inflected_locale_words(hot: VehicleTools) -> None:
     result = hot.check_symptom("valvuxyzdan zonk geliyor, is there a problem?", locale="zz")
     assert result["matched"][0]["id"] == "F-TEST-ENG"
+
+
+def test_half_of_a_two_word_phrase_is_not_a_match() -> None:
+    phrases = ["gear slipping", "tyre bursts", "chain is loose"]
+    index = matching.PhraseIndex(phrases, ("en", "en"))
+    assert matching.best_phrase("the belt is slipping", phrases, index)[0] == 0.0
+    assert matching.best_phrase("the exhaust bursts", phrases, index)[0] == 0.0
+    assert matching.best_phrase("the gear keeps slipping", phrases, index)[0] == 1.0

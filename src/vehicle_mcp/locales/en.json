@@ -107,5 +107,25 @@
       "boiling"
     ]
   },
+  "complaint_stopwords": ["much", "many", "now", "should", "often"],
+  "complaint_synonyms": {
+    "headlight": ["lights"],
+    "headlights": ["lights"],
+    "dying": ["stalls"],
+    "dies": ["stalls"],
+    "died": ["stalls"],
+    "lose": ["loses", "losing", "loss"],
+    "loses": ["losing", "loss"],
+    "losing": ["loses", "loss"],
+    "lost": ["loses", "losing", "loss"],
+    "loss": ["loses", "losing"],
+    "runs": ["running"],
+    "running": ["runs"],
+    "revs": ["revving"],
+    "revving": ["revs"],
+    "wires": ["wiring"],
+    "shuts": ["cuts"]
+  },
+  "_comment_complaint_synonyms": "like synonyms, but only for the fault catalog phrases (matching.best_phrase), never for the knowledge search",
   "_comment_synonyms": "synonyms: a complaint word also counts as each listed word (one-way, exact key, folded); see matching.synonyms"
 }
