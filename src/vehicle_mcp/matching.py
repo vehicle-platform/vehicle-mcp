@@ -329,12 +329,15 @@ def phrase_score(complaint: Sequence[str], phrase: Sequence[str], index: PhraseI
 
     The complaint's extra words are free (a long question is not punished). At least one
     covered token must weigh at least the median weight of the phrase's own tokens, so a
-    match made only of the phrase's commonest words ("engine", "starts") scores 0.0.
+    match made only of the phrase's commonest words ("engine", "starts") scores 0.0. A
+    phrase of two words needs both.
     """
     wanted = set(phrase)
     if not complaint or not wanted:
         return 0.0
     covered = [p for p in wanted if any(index.matches(p, c) for c in set(complaint))]
+    if len(wanted) == 2 and len(covered) < 2:
+        return 0.0  # half of "gear slipping" is another complaint ("chain slipping")
     median = statistics.median(index.weight(p) for p in wanted)
     if not covered or max(index.weight(p) for p in covered) < median:
         return 0.0

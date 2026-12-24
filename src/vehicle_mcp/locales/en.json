@@ -109,6 +109,8 @@
   },
   "complaint_stopwords": ["much", "many", "now", "should", "often"],
   "complaint_synonyms": {
+    "headlight": ["lights"],
+    "headlights": ["lights"],
     "dying": ["stalls"],
     "dies": ["stalls"],
     "died": ["stalls"],

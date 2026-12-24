@@ -639,3 +639,11 @@ def test_rare_words_weigh_more_than_frequent_ones() -> None:
 def test_check_symptom_matches_inflected_locale_words(hot: VehicleTools) -> None:
     result = hot.check_symptom("valvuxyzdan zonk geliyor, is there a problem?", locale="zz")
     assert result["matched"][0]["id"] == "F-TEST-ENG"
+
+
+def test_half_of_a_two_word_phrase_is_not_a_match() -> None:
+    phrases = ["gear slipping", "tyre bursts", "chain is loose"]
+    index = matching.PhraseIndex(phrases, ("en", "en"))
+    assert matching.best_phrase("the belt is slipping", phrases, index)[0] == 0.0
+    assert matching.best_phrase("the exhaust bursts", phrases, index)[0] == 0.0
+    assert matching.best_phrase("the gear keeps slipping", phrases, index)[0] == 1.0
