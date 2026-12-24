@@ -35,13 +35,18 @@ NOTE = (
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
+def language_of(locale: str) -> str:
+    """The language of a locale tag: "tr" for "tr", "TR", "tr-TR" and "tr_TR"."""
+    return re.split(r"[-_]", locale.strip().lower(), maxsplit=1)[0]
+
+
 def locales_for(locale: str) -> list[str] | None:
     """Chunk locales a query locale searches: its own, language-neutral ones and English.
 
     The corpus is mostly English, so a non-English locale also searches English chunks (the
     multilingual embedding model matches across languages); `any` searches everything.
     """
-    code = locale.strip().lower()
+    code = language_of(locale)
     if not code or code == ANY_LOCALE:
         return None
     return list(dict.fromkeys([code, NEUTRAL_LOCALE, FALLBACK_LOCALE]))
@@ -103,7 +108,7 @@ class KnowledgeSearch:
 
     def search(self, query: str, locale: str = "en", k: int = DEFAULT_K) -> dict[str, Any]:
         base: dict[str, Any] = {"kind": "knowledge_search", "query": query[:MAX_QUERY_CHARS]}
-        code = locale.strip().lower()
+        code = language_of(locale)
         cfg = self._retrieval.for_locale(code)
         try:
             embedder = self._get_embedder()
@@ -130,7 +135,7 @@ class KnowledgeSearch:
                 k=k,
                 locales=locales_for(locale),
                 lexical_top_n=top_n,
-                stem_tr=locale.strip().lower() == "tr",
+                stem_tr=code == "tr",
                 min_similarity=floor,
             )
         finally:
