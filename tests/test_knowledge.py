@@ -264,6 +264,17 @@ def test_turkish_query_finds_turkish_phrases_and_english_text(tmp_path: Path) ->
     assert locales_for("any") is None and locales_for("") is None
 
 
+@pytest.mark.parametrize("tag", ["tr-TR", "tr_TR", "TR"])
+def test_a_region_tag_searches_its_language(tmp_path: Path, tag: str) -> None:
+    db, fake = built_index(tmp_path)
+    search = KnowledgeSearch(db, embedder_factory=lambda: fake)
+    query = "supaplardan tıkırtı sesi"
+    plain, tagged = (search.search(query, locale) for locale in ("tr", tag))
+    assert any(h["locale"] == "tr" for h in tagged["hits"])
+    assert tagged["hits"] == plain["hits"]
+    assert locales_for(tag) == locales_for("tr")
+
+
 def test_unconfirmed_hits_never_carry_id_or_wording(tmp_path: Path) -> None:
     db, fake = built_index(tmp_path)
     result = _searcher(db, fake, data_only_weight=1.0).search("akü sürekli bitiyor", "tr", 5)
@@ -429,6 +440,27 @@ def test_build_refuses_a_pdf_import_into_an_unignored_git_tree(tmp_path: Path) -
     assert not db.exists()
     (repo / ".gitignore").write_text("*.sqlite\n")
     assert _run(["build", "--db", str(db), "--no-catalog", "--local-pdf", str(pdf)]) == 0
+
+
+def test_cli_refuses_two_pdfs_with_one_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pdfs = []
+    for folder in ("a", "b"):
+        (tmp_path / folder).mkdir()
+        pdfs += ["--local-pdf", str(make_pdf(tmp_path / folder / "manual.pdf", [folder]))]
+    db = tmp_path / "k.sqlite"
+    assert _run(["build", "--db", str(db), "--no-catalog", *pdfs]) == 2
+    assert "same name" in capsys.readouterr().err and not db.exists()
+
+
+def test_cli_stores_the_language_of_a_region_tag(tmp_path: Path) -> None:
+    db = tmp_path / "k.sqlite"
+    docs = write_docs(tmp_path / "docs")
+    args = ["build", "--db", str(db), "--no-catalog", "--docs", str(docs)]
+    assert _run([*args, "--docs-locale", "en-GB"]) == 0
+    result = KnowledgeSearch(db, embedder_factory=FakeEmbedder).search("radiator fan", "en")
+    assert result["hits"]
 
 
 def test_cli_reports_errors_as_exit_code_2(
