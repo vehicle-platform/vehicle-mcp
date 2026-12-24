@@ -582,6 +582,11 @@ def test_a_how_many_question_is_not_a_gear_slipping_out() -> None:
     index = matching.PhraseIndex([phrase, "lastik havası düşük", "vites sert"], ("en", "tr"))
     assert matching.best_phrase("Lastik basıncım kaç?", [phrase], index)[0] == 0.0
     assert matching.best_phrase("Vites kaçırıyor", [phrase], index)[0] == 1.0
+    # "At how many degrees should the engine run?" is not "the engine does not run".
+    dead = "motor birden çalışmıyor"
+    index = matching.PhraseIndex([dead, "motor ısınıyor", "vites sert"], ("en", "tr"))
+    asked = matching.best_phrase("Motor kaç derecede çalışmalı?", [dead], index)[0]
+    assert asked < 0.55 < matching.best_phrase("motor çalışmıyor", [dead], index)[0]
     assert "kac" not in matching.stopwords("tr")  # the knowledge search is unchanged
 
 
