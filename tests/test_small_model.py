@@ -585,6 +585,14 @@ def test_a_how_many_question_is_not_a_gear_slipping_out() -> None:
     assert "kac" not in matching.stopwords("tr")  # the knowledge search is unchanged
 
 
+def test_a_catalog_word_is_not_a_typo_of_another() -> None:
+    phrases = ["battery not charging", "grinding gear changes", "oil light on"]
+    index = matching.PhraseIndex(phrases, ("en", "en"))
+    assert matching.best_phrase("When should I change the oil?", [phrases[0]], index)[0] == 0.0
+    assert matching.best_phrase("grinding gear change", [phrases[1]], index)[0] == 1.0
+    assert matching.best_phrase("grinding gear chenges", [phrases[1]], index)[0] == 1.0  # a typo
+
+
 def test_stopwords_come_from_locale_files() -> None:
     assert "the" in matching.stopwords("en")
     assert matching.stopwords("en-GB") == matching.stopwords("engb")  # letters only

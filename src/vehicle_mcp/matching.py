@@ -259,7 +259,7 @@ def _within_one_edit(a: str, b: str) -> bool:
     return short[i:] == long_[i + 1 :]
 
 
-def same(a: str, b: str, min_prefix: int = STEM_MIN_PREFIX) -> bool:
+def same(a: str, b: str, min_prefix: int = STEM_MIN_PREFIX, typos: bool = True) -> bool:
     """Language-agnostic token equivalence: equal, shared stem, or a one-character typo.
 
     Stem: the common prefix is at least 3 characters and 60 % of the shorter token (so
@@ -268,7 +268,8 @@ def same(a: str, b: str, min_prefix: int = STEM_MIN_PREFIX) -> bool:
     match), the same first character, and their first 5 characters differ by at most one
     edit (substitution, insertion or deletion).
 
-    `min_prefix` raises the 3 characters for a stem that is not the whole shorter token.
+    `min_prefix` raises the 3 characters for a stem that is not the whole shorter token;
+    `typos` False leaves only the stem rule.
     """
     if a == b:
         return True
@@ -279,7 +280,7 @@ def same(a: str, b: str, min_prefix: int = STEM_MIN_PREFIX) -> bool:
     needed = STEM_MIN_PREFIX if prefix == short else min_prefix
     if prefix >= needed and prefix >= STEM_MIN_RATIO * short:
         return True
-    if TYPO_MIN_LENGTH <= short <= TYPO_MAX_SHORT and a[0] == b[0]:
+    if typos and TYPO_MIN_LENGTH <= short <= TYPO_MAX_SHORT and a[0] == b[0]:
         return _within_one_edit(a[:TYPO_WINDOW], b[:TYPO_WINDOW])
     return False
 
@@ -303,6 +304,20 @@ class PhraseIndex:
             for token in token_set:
                 df[token] = df.get(token, 0) + 1
         self.weights = {t: math.log(1 + count / n) for t, n in df.items()}
+        self._known: dict[str, bool] = {}
+
+    def known(self, token: str) -> bool:
+        """A word of the catalog, by its stem: it is spelled right, so it is not a typo of
+        another catalog word ("change" is not "charge")."""
+        if token not in self._known:
+            self._known[token] = any(
+                same(token, w, self.min_prefix, typos=False) for w in self.weights
+            )
+        return self._known[token]
+
+    def matches(self, phrase_token: str, complaint_token: str) -> bool:
+        typos = not self.known(complaint_token)
+        return same(phrase_token, complaint_token, self.min_prefix, typos)
 
     def weight(self, token: str) -> float:
         # A token the index never saw (cannot happen for catalog phrases) counts as rare.
@@ -319,7 +334,7 @@ def phrase_score(complaint: Sequence[str], phrase: Sequence[str], index: PhraseI
     wanted = set(phrase)
     if not complaint or not wanted:
         return 0.0
-    covered = [p for p in wanted if any(same(p, c, index.min_prefix) for c in set(complaint))]
+    covered = [p for p in wanted if any(index.matches(p, c) for c in set(complaint))]
     median = statistics.median(index.weight(p) for p in wanted)
     if not covered or max(index.weight(p) for p in covered) < median:
         return 0.0
