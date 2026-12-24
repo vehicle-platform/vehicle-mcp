@@ -577,6 +577,14 @@ def test_a_start_complaint_is_not_a_stall_and_a_chain_is_not_the_charging() -> N
     assert "stalls" not in matching.expand(["dies"], ("en",))  # the knowledge search is unchanged
 
 
+def test_a_how_many_question_is_not_a_gear_slipping_out() -> None:
+    phrase = "vites kaçırıyor"
+    index = matching.PhraseIndex([phrase, "lastik havası düşük", "vites sert"], ("en", "tr"))
+    assert matching.best_phrase("Lastik basıncım kaç?", [phrase], index)[0] == 0.0
+    assert matching.best_phrase("Vites kaçırıyor", [phrase], index)[0] == 1.0
+    assert "kac" not in matching.stopwords("tr")  # the knowledge search is unchanged
+
+
 def test_stopwords_come_from_locale_files() -> None:
     assert "the" in matching.stopwords("en")
     assert matching.stopwords("en-GB") == matching.stopwords("engb")  # letters only

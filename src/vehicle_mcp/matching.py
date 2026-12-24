@@ -112,7 +112,7 @@ def normalise(text: str) -> str:
 
 
 @functools.cache
-def stopwords(locale: str) -> frozenset[str]:
+def stopwords(locale: str, table_name: str = "stopwords") -> frozenset[str]:
     """Filler words of one locale from `locales/<locale>.json`, folded like the text.
 
     An unknown or malformed locale has no stopwords. The locale code is reduced to letters
@@ -123,10 +123,16 @@ def stopwords(locale: str) -> frozenset[str]:
         return frozenset()
     try:
         raw = (resources.files("vehicle_mcp") / "locales" / f"{code}.json").read_text("utf-8")
-        words = json.loads(raw).get("stopwords", [])
+        words = json.loads(raw).get(table_name, [])
     except (OSError, ValueError, AttributeError):
         return frozenset()
     return frozenset(normalise(w) for w in words if isinstance(w, str))
+
+
+def complaint_stopwords(locale: str) -> frozenset[str]:
+    """Question words that would match a catalog word by their stem: the Turkish "how many" is
+    the start of "slips out (of gear)". Not used by the knowledge search."""
+    return stopwords(locale, "complaint_stopwords")
 
 
 @functools.cache
@@ -324,7 +330,8 @@ def best_phrase(
     complaint: str, phrases: Iterable[str], index: PhraseIndex
 ) -> tuple[float, str | None]:
     """The best coverage score of a complaint against catalog phrases, with the phrase."""
-    words = tokens(complaint, index.locales)
+    asking = set().union(*(complaint_stopwords(loc) for loc in ("en", *index.locales)))
+    words = [w for w in tokens(complaint, index.locales) if w not in asking]
     c_tokens = expand(words, index.locales)
     for locale in dict.fromkeys(("en", *index.locales)):
         table = synonyms(locale, "complaint_synonyms")

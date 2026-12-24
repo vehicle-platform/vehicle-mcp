@@ -107,6 +107,7 @@
       "boiling"
     ]
   },
+  "complaint_stopwords": ["much", "many", "now", "should", "often"],
   "complaint_synonyms": {
     "dying": ["stalls"],
     "dies": ["stalls"],
