@@ -547,6 +547,36 @@ def test_same_stems_typos_and_negatives() -> None:
     assert not matching.same("valves", "valxyz")  # prefix below 60 % of the shorter
 
 
+def test_english_words_need_more_than_three_shared_letters() -> None:
+    en = matching.STEM_MIN_PREFIX_EN
+    for a, b in (
+        ("start", "stalls"),
+        ("chain", "charging"),
+        ("flat", "flash"),
+        ("warm", "warning"),
+    ):
+        assert matching.same(a, b)  # the general rule, kept for three-letter roots
+        assert not matching.same(a, b, en)
+    assert matching.same("noise", "noises", en)
+    assert matching.same("hot", "hotter", en)  # the whole shorter word
+
+
+def test_a_start_complaint_is_not_a_stall_and_a_chain_is_not_the_charging() -> None:
+    phrases = ["stalls when hot", "hard to start when hot", "battery not charging"]
+    index = matching.PhraseIndex([*phrases, "chain is loose", "loses power uphill"], ("en", "en"))
+
+    def score(complaint: str, phrase: str) -> float:
+        return matching.best_phrase(complaint, [phrase], index)[0]
+
+    assert score("The bike does not start when hot", phrases[0]) < 0.55
+    assert score("The bike does not start when hot", phrases[1]) > 0.55
+    assert score("My chain is noisy", phrases[2]) == 0.0
+    # Three-letter stems and riders' words come from the table of complaint synonyms.
+    assert score("It is losing power uphill", "loses power uphill") == 1.0
+    assert score("It dies when hot", phrases[0]) == 1.0
+    assert "stalls" not in matching.expand(["dies"], ("en",))  # the knowledge search is unchanged
+
+
 def test_stopwords_come_from_locale_files() -> None:
     assert "the" in matching.stopwords("en")
     assert matching.stopwords("en-GB") == matching.stopwords("engb")  # letters only
