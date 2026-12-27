@@ -479,6 +479,9 @@ def test_topic_words_resolve_to_one_canonical_topic() -> None:
     assert matching.canonical_topic("Coolant") == "coolant"
     assert matching.canonical_topic("how hot does it get") == "coolant"
     assert matching.canonical_topic("engine speed") == "rpm"
+    assert matching.canonical_topic("average engine speed") == "rpm"
+    assert matching.canonical_topic("top speed") == "speed"
+    assert matching.canonical_topic("how long was the battery charging") == "battery"
     assert matching.canonical_topic("how long was the trip") == "ride"
     assert matching.canonical_topic("???") is None
     assert matching.canonical_topic("") is None
