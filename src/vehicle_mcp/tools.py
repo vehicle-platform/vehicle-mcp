@@ -119,7 +119,7 @@ def _parse_bound(value: str, *, end: bool) -> datetime:
 
     try:
         return _as_utc(datetime.fromisoformat(text))
-    except ValueError:
+    except (ValueError, OverflowError):  # overflow: an offset at the edge of year 1 or 9999
         name = "end_date" if end else "start_date"
         raise ToolError(f"{name} must be an ISO 8601 date or timestamp") from None
 
@@ -129,7 +129,7 @@ def _parse_created(value: Any) -> datetime | None:
         return None
     try:
         return _as_utc(datetime.fromisoformat(value.strip()))
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 
@@ -957,7 +957,8 @@ class VehicleTools:
             "undated_omitted": max(0, len(undated) - MAX_UNDATED),
             "note": _UNTRUSTED_NOTE,
         }
-        return self._with_ride_scalars(result, sessions, start_date, end_date)
+        # The parsed bounds, not the caller's text: the server must select the same range.
+        return self._with_ride_scalars(result, sessions, start.isoformat(), end.isoformat())
 
     # -- data card and symptom check ------------------------------------------------------
 
