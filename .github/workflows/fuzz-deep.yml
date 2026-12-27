@@ -23,7 +23,7 @@ jobs:
         uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
         with:
           version: "0.8.17"
-      - run: uv sync --locked
+      - run: uv sync --locked --extra rag
       - name: Deep fuzz (pytest -m fuzz)
         env:
           HYPOTHESIS_PROFILE: deep
