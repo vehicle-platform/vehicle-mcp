@@ -31,6 +31,7 @@ from .eval_retrieval import (
     report_to_json,
     without_holdout,
 )
+from .search import language_of
 from .settings import (
     DEFAULT_DATA_ONLY_WEIGHT,
     DEFAULT_FTS_POOL,
@@ -96,8 +97,9 @@ def _fetch_catalog(client_factory: ClientFactory) -> tuple[Any, bool]:
 def _replace(
     index: KnowledgeIndex, embedder: Embedder, source: str, chunks: list[Chunk], log: Any
 ) -> None:
+    vectors = _embed_all(embedder, chunks)  # the slow part: interrupted here, the old chunks stay
     index.delete_source(source)
-    index.add_chunks(chunks, _embed_all(embedder, chunks))
+    index.add_chunks(chunks, vectors)
     log(f"  {source}: {len(chunks)} chunks")
 
 
@@ -116,6 +118,13 @@ def build(
             "that does not ignore it (manuals must never reach a public repo)"
         )
         return 2
+    stems = [p.stem for p in pdfs]
+    if twins := sorted({s for s in stems if stems.count(s) > 1}):
+        log(
+            "refusing to import PDFs with the same name, the last one would replace the others: "
+            f"{', '.join(twins)} (rename one of them)"
+        )
+        return 2
     index = create_index(db, dim=embedder.dim, model_id=embedder.model_id, rebuild=args.rebuild)
     try:
         if not args.no_catalog and client_factory is not None:
@@ -126,11 +135,11 @@ def build(
             _replace(index, embedder, CATALOG_SOURCE, chunks, log)
         docs: list[Chunk] = []
         for directory in args.docs:
-            docs.extend(docs_chunks(Path(directory), locale=args.docs_locale))
+            docs.extend(docs_chunks(Path(directory), locale=language_of(args.docs_locale)))
         if args.docs:
             _replace(index, embedder, DOCS_SOURCE, docs, log)
         for pdf in pdfs:
-            pages = list(pdf_chunks(pdf, locale=args.pdf_locale))
+            pages = list(pdf_chunks(pdf, locale=language_of(args.pdf_locale)))
             _replace(index, embedder, f"manual:{pdf.stem}", pages, log)
         log(f"index: {index.count()} chunks, {db.stat().st_size // 1024} KiB")
     finally:

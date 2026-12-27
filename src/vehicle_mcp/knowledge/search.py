@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from vehicle_mcp.matching import humanise_identifiers, translate
+from vehicle_mcp.matching import active_stopwords, humanise_identifiers, normalise, translate
 
 from . import KnowledgeUnavailable
 from .embedder import Embedder, OnnxE5Embedder
@@ -35,30 +35,52 @@ NOTE = (
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
+def language_of(locale: str) -> str:
+    """The language of a locale tag: "tr" for "tr", "TR", "tr-TR" and "tr_TR"."""
+    return re.split(r"[-_]", locale.strip().lower(), maxsplit=1)[0]
+
+
 def locales_for(locale: str) -> list[str] | None:
     """Chunk locales a query locale searches: its own, language-neutral ones and English.
 
     The corpus is mostly English, so a non-English locale also searches English chunks (the
     multilingual embedding model matches across languages); `any` searches everything.
     """
-    code = locale.strip().lower()
+    code = language_of(locale)
     if not code or code == ANY_LOCALE:
         return None
     return list(dict.fromkeys([code, NEUTRAL_LOCALE, FALLBACK_LOCALE]))
 
 
+def _best_start(text: str, query: str, room: int) -> int:
+    """Where the `room` characters holding the most different content words of the query start.
+
+    Filler words ("the", "is") occur everywhere, so they never decide. A query word matches at
+    the start of a text word, which also reaches inflected forms. The earliest place wins a tie.
+    """
+    stop = active_stopwords(("en", "tr"))
+    words = {t for t in query_tokens(query) if normalise(t) not in stop}
+    if not words:
+        return 0
+    pattern = "|".join(re.escape(w) for w in sorted(words, key=lambda w: (-len(w), w)))
+    found = [
+        (m.start(), m.group().lower())
+        for m in re.finditer(rf"\b(?:{pattern})", text, re.IGNORECASE)
+    ]
+    best, best_count = 0, 0
+    for index, (at, _) in enumerate(found):
+        count = len({word for pos, word in found[index:] if pos < at + room})
+        if count > best_count:
+            best, best_count = at, count
+    return best
+
+
 def snippet(text: str, query: str, limit: int = MAX_SNIPPET_CHARS) -> str:
-    """At most `limit` characters, starting near the first query word, on word boundaries."""
+    """At most `limit` characters around the query's content words, on word boundaries."""
     flat = " ".join(_CONTROL.sub(" ", text).split())
     if len(flat) <= limit:
         return flat
-    low = flat.lower()
-    start = 0
-    for token in query_tokens(query):
-        at = low.find(token)
-        if at > 0:
-            start = max(0, at - 60)
-            break
+    start = max(0, _best_start(flat, query, limit - 80) - 60)
     if start:
         space = flat.find(" ", start)
         start = space + 1 if space >= 0 else start
@@ -103,7 +125,7 @@ class KnowledgeSearch:
 
     def search(self, query: str, locale: str = "en", k: int = DEFAULT_K) -> dict[str, Any]:
         base: dict[str, Any] = {"kind": "knowledge_search", "query": query[:MAX_QUERY_CHARS]}
-        code = locale.strip().lower()
+        code = language_of(locale)
         cfg = self._retrieval.for_locale(code)
         try:
             embedder = self._get_embedder()
@@ -130,7 +152,7 @@ class KnowledgeSearch:
                 k=k,
                 locales=locales_for(locale),
                 lexical_top_n=top_n,
-                stem_tr=locale.strip().lower() == "tr",
+                stem_tr=code == "tr",
                 min_similarity=floor,
             )
         finally:

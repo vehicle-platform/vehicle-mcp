@@ -7,6 +7,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -264,6 +265,17 @@ def test_turkish_query_finds_turkish_phrases_and_english_text(tmp_path: Path) ->
     assert locales_for("any") is None and locales_for("") is None
 
 
+@pytest.mark.parametrize("tag", ["tr-TR", "tr_TR", "TR"])
+def test_a_region_tag_searches_its_language(tmp_path: Path, tag: str) -> None:
+    db, fake = built_index(tmp_path)
+    search = KnowledgeSearch(db, embedder_factory=lambda: fake)
+    query = "supaplardan tıkırtı sesi"
+    plain, tagged = (search.search(query, locale) for locale in ("tr", tag))
+    assert any(h["locale"] == "tr" for h in tagged["hits"])
+    assert tagged["hits"] == plain["hits"]
+    assert locales_for(tag) == locales_for("tr")
+
+
 def test_unconfirmed_hits_never_carry_id_or_wording(tmp_path: Path) -> None:
     db, fake = built_index(tmp_path)
     result = _searcher(db, fake, data_only_weight=1.0).search("akü sürekli bitiyor", "tr", 5)
@@ -274,6 +286,18 @@ def test_unconfirmed_hits_never_carry_id_or_wording(tmp_path: Path) -> None:
     assert "fault_id" not in data_only[0]
     assert "battery voltage" in data_only[0]["snippet"]
     assert "did.BATTERY_VOLTAGE" not in data_only[0]["snippet"]
+
+
+def test_a_snippet_shows_the_content_words_not_the_filler_words() -> None:
+    filler = "The bracket is fixed with two bolts and the cover is closed. "
+    answer = "Free play of the clutch lever is measured at the tip. "
+    text = "The clutch cable is routed along the frame. " + filler * 8 + answer + filler * 4
+    shown = snippet(text, "What is the free play of the lever?")
+    assert answer.strip() in shown
+    assert len(shown) <= MAX_SNIPPET_CHARS
+    # nothing but filler words, or no match at all: the passage from its beginning
+    for query in ("what is the", "zebra"):
+        assert snippet(text, query).startswith("The clutch cable")
 
 
 def test_snippets_are_at_most_300_characters(tmp_path: Path) -> None:
@@ -385,6 +409,25 @@ def _run(argv: list[str], source: _CatalogSource | None = None) -> int:
     )
 
 
+def test_an_interrupted_update_keeps_the_indexed_chunks(tmp_path: Path) -> None:
+    class Interrupted(FakeEmbedder):
+        def embed_passages(self, texts: Sequence[str]) -> list[list[float]]:
+            raise KeyboardInterrupt
+
+    db = tmp_path / "k.sqlite"
+    docs = write_docs(tmp_path / "docs")
+    argv = ["build", "--db", str(db), "--no-catalog", "--docs", str(docs)]
+    assert _run(argv) == 0
+    index = open_index(db, model_id=FakeEmbedder.model_id)
+    before = index.counts_by_source()
+    index.close()
+    with pytest.raises(KeyboardInterrupt):
+        indexer.main(argv, embedder=Interrupted())
+    index = open_index(db, model_id=FakeEmbedder.model_id)
+    assert index.counts_by_source() == before and before["docs"] > 0
+    index.close()
+
+
 def test_build_indexes_catalog_docs_and_a_local_pdf(tmp_path: Path) -> None:
     db = tmp_path / "idx" / "k.sqlite"
     docs = write_docs(tmp_path / "docs")
@@ -429,6 +472,27 @@ def test_build_refuses_a_pdf_import_into_an_unignored_git_tree(tmp_path: Path) -
     assert not db.exists()
     (repo / ".gitignore").write_text("*.sqlite\n")
     assert _run(["build", "--db", str(db), "--no-catalog", "--local-pdf", str(pdf)]) == 0
+
+
+def test_cli_refuses_two_pdfs_with_one_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pdfs = []
+    for folder in ("a", "b"):
+        (tmp_path / folder).mkdir()
+        pdfs += ["--local-pdf", str(make_pdf(tmp_path / folder / "manual.pdf", [folder]))]
+    db = tmp_path / "k.sqlite"
+    assert _run(["build", "--db", str(db), "--no-catalog", *pdfs]) == 2
+    assert "same name" in capsys.readouterr().err and not db.exists()
+
+
+def test_cli_stores_the_language_of_a_region_tag(tmp_path: Path) -> None:
+    db = tmp_path / "k.sqlite"
+    docs = write_docs(tmp_path / "docs")
+    args = ["build", "--db", str(db), "--no-catalog", "--docs", str(docs)]
+    assert _run([*args, "--docs-locale", "en-GB"]) == 0
+    result = KnowledgeSearch(db, embedder_factory=FakeEmbedder).search("radiator fan", "en")
+    assert result["hits"]
 
 
 def test_cli_reports_errors_as_exit_code_2(

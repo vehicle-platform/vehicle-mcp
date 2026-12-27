@@ -181,6 +181,9 @@ uv run vehicle-mcp-index build \
 | `VEHICLE_MCP_RAG_LEXICAL_TOP_N` | `2` | Top BM25 groups that survive on lexical evidence alone |
 | `VEHICLE_MCP_RAG_MIN_SIMILARITY` | the embedder's floor | Cosine floor for a vector hit |
 | `VEHICLE_MCP_RAG_TRANSLATE_QUERY` | `1` | Append the dictionary translation of a Turkish (`tr`) query to it before retrieval; `0` turns it off |
+| `VEHICLE_MCP_RAG_DATA_ONLY_WEIGHT` | `0.25` | Factor on the fused score of an unconfirmed (`data_only`) fault entry; `1` ranks it like a confirmed one |
+| `VEHICLE_MCP_RAG_LOCALE_OVERRIDES` | `0` | `1` uses separate values for Turkish (`tr`) queries (T84). Off because it did not help the frozen `test` split. Setting any variable of the next row also turns it on |
+| `VEHICLE_MCP_RAG_TR_MIN_SIMILARITY` / `VEHICLE_MCP_RAG_TR_FTS_WEIGHT` / `VEHICLE_MCP_RAG_TR_LEXICAL_TOP_N` | `0.86` / `2.0` / `5` | Those Turkish values |
 | `VEHICLE_MCP_RAG_USE_PREFIXES` | `1` | e5 `query: ` prefix; must match the index (`build --no-prefixes` drops `passage: `) |
 
 The `VEHICLE_MCP_RAG_*` settings are tuning knobs for `vehicle-mcp-index eval` (the same values

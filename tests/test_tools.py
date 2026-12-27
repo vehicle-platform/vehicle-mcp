@@ -423,6 +423,24 @@ def test_query_ride_history_rejects_invalid_date(
     assert fake_server.requests == []
 
 
+@pytest.mark.parametrize("bound", ["0001-01-01T00:00:00+05:00", "9999-12-31T23:59:59-05:00"])
+def test_query_ride_history_rejects_a_date_out_of_range(
+    ride_tools: VehicleTools, bound: str
+) -> None:
+    with pytest.raises(ToolError, match="ISO 8601"):
+        ride_tools.query_ride_history(bound, bound)
+
+
+def test_query_ride_history_asks_the_server_for_the_range_it_uses(
+    ride_tools: VehicleTools, fake_server: FakeVehicleServer
+) -> None:
+    # vehicle-server reads only YYYY-MM-DD as a whole day, this tool every ISO date.
+    result = ride_tools.query_ride_history("20261001", "20261002")
+    request = next(r for r in fake_server.requests if r.url.path == "/rides")
+    assert request.url.params["from"] == result["start_utc"] == "2026-10-01T00:00:00+00:00"
+    assert request.url.params["to"] == result["end_utc"] == "2026-10-02T23:59:59.999999+00:00"
+
+
 def test_query_ride_history_joins_ride_scalars_and_skipped_sessions(
     ride_tools: VehicleTools,
 ) -> None:

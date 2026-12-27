@@ -119,7 +119,7 @@ def _parse_bound(value: str, *, end: bool) -> datetime:
 
     try:
         return _as_utc(datetime.fromisoformat(text))
-    except ValueError:
+    except (ValueError, OverflowError):  # overflow: an offset at the edge of year 1 or 9999
         name = "end_date" if end else "start_date"
         raise ToolError(f"{name} must be an ISO 8601 date or timestamp") from None
 
@@ -129,7 +129,7 @@ def _parse_created(value: Any) -> datetime | None:
         return None
     try:
         return _as_utc(datetime.fromisoformat(value.strip()))
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 
@@ -251,7 +251,6 @@ _UNCONFIRMED_REFUSED = (
     "vehicle-server did not allow unconfirmed entries for this token, so only confirmed "
     "catalog entries were matched"
 )
-TREND_POINTS = 200
 _EXPLAIN_NOTE = (
     "Context for interpreting a reading, not a diagnosis. Catalog entries are possible causes "
     "only; none is confirmed present. " + _FAULT_NOTE
@@ -736,6 +735,7 @@ class VehicleTools:
             "p50": entry.get("p50"),
             "p95": entry.get("p95"),
             "duration_ms": duration,
+            "t_last_ms": last,
             "unit": entry.get("unit"),
             "approximate_reason": None,
         }
@@ -957,7 +957,8 @@ class VehicleTools:
             "undated_omitted": max(0, len(undated) - MAX_UNDATED),
             "note": _UNTRUSTED_NOTE,
         }
-        return self._with_ride_scalars(result, sessions, start_date, end_date)
+        # The parsed bounds, not the caller's text: the server must select the same range.
+        return self._with_ride_scalars(result, sessions, start.isoformat(), end.isoformat())
 
     # -- data card and symptom check ------------------------------------------------------
 
@@ -995,18 +996,18 @@ class VehicleTools:
         values = self._one_series(payload, signal).get("v") or []
         return values[-1] if values else None
 
-    def _signal_card(self, session_id: str, entry: dict[str, Any]) -> dict[str, Any]:
-        """min / mean / max / last of one series as labelled quantities."""
+    def _signal_card(
+        self, session_id: str, entry: dict[str, Any], raw: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """min / mean / max / last of one series as labelled quantities.
+
+        `raw` is the whole-ride `_raw_stats` when the caller already has it."""
         name = entry["name"]
         unit = entry.get("unit")
-        raw = self._raw_stats(session_id, name)
-        try:
-            payload = self._source.stats(session_id, signals=[name], start_ms=None, end_ms=None)
-            t_last = self._one_series(payload, name).get("t_last_ms")
-        except SourceError:
-            t_last = None
-        raw["last"] = self._last_value(session_id, name, t_last)
-        values = _stat_quantities(name, unit, raw, ("min", "mean", "max", "last"))
+        if raw is None:
+            raw = self._raw_stats(session_id, name)
+        last = self._last_value(session_id, name, raw.get("t_last_ms"))
+        values = _stat_quantities(name, unit, {**raw, "last": last}, ("min", "mean", "max", "last"))
         card: dict[str, Any] = {
             "signal": name,
             "label": _human(name),
@@ -1077,19 +1078,30 @@ class VehicleTools:
         return result
 
     def _need_card(
-        self, session_id: str, entry: dict[str, Any], symptoms: list[Any]
+        self,
+        session_id: str,
+        entry: dict[str, Any],
+        symptoms: list[Any],
+        raw: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         name = entry["name"]
-        card = self._signal_card(session_id, entry)
+        card = self._signal_card(session_id, entry, raw)
         payload = self._call(
-            lambda: self._source.series(session_id, signals=[name], max_points=TREND_POINTS)
+            lambda: self._source.series(session_id, signals=[name], max_points=STATS_MAX_POINTS)
         )
-        observed = matching.trend(self._one_series(payload, name).get("v") or [])
+        row = self._one_series(payload, name)
+        downsampled = bool(row.get("downsampled", False))
+        observed = matching.trend(row.get("v") or [], downsampled=downsampled)
         card["trend_over_ride"] = observed
         for symptom in symptoms:
             if isinstance(symptom, dict) and symptom.get("signal") == name:
-                card["catalog_direction"] = symptom.get("direction")
-                card["moved_as_catalog"] = matching.moved_as(symptom.get("direction"), observed)
+                direction = symptom.get("direction")
+                card["catalog_direction"] = direction
+                # Min/max buckets cannot show or rule out instability: unknown, not "no".
+                undecided = downsampled and direction == "unstable"
+                card["moved_as_catalog"] = (
+                    None if undecided else matching.moved_as(direction, observed)
+                )
                 break
         return card
 
@@ -1605,8 +1617,8 @@ class VehicleTools:
         signal, unit = entry["name"], entry.get("unit")
         topic = self._explain_topic(signal, query)
 
-        card = self._need_card(session, entry, [])
         raw = self._raw_stats(session, signal)
+        card = self._need_card(session, entry, [], raw)
         this = {m: raw[m] for m in explain.HISTORY_MEASURES}
         try:
             summary = self._source.ride_summary(session)
