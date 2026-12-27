@@ -251,7 +251,6 @@ _UNCONFIRMED_REFUSED = (
     "vehicle-server did not allow unconfirmed entries for this token, so only confirmed "
     "catalog entries were matched"
 )
-TREND_POINTS = 200
 _EXPLAIN_NOTE = (
     "Context for interpreting a reading, not a diagnosis. Catalog entries are possible causes "
     "only; none is confirmed present. " + _FAULT_NOTE
@@ -1082,14 +1081,21 @@ class VehicleTools:
         name = entry["name"]
         card = self._signal_card(session_id, entry)
         payload = self._call(
-            lambda: self._source.series(session_id, signals=[name], max_points=TREND_POINTS)
+            lambda: self._source.series(session_id, signals=[name], max_points=STATS_MAX_POINTS)
         )
-        observed = matching.trend(self._one_series(payload, name).get("v") or [])
+        row = self._one_series(payload, name)
+        downsampled = bool(row.get("downsampled", False))
+        observed = matching.trend(row.get("v") or [], downsampled=downsampled)
         card["trend_over_ride"] = observed
         for symptom in symptoms:
             if isinstance(symptom, dict) and symptom.get("signal") == name:
-                card["catalog_direction"] = symptom.get("direction")
-                card["moved_as_catalog"] = matching.moved_as(symptom.get("direction"), observed)
+                direction = symptom.get("direction")
+                card["catalog_direction"] = direction
+                # Min/max buckets cannot show or rule out instability: unknown, not "no".
+                undecided = downsampled and direction == "unstable"
+                card["moved_as_catalog"] = (
+                    None if undecided else matching.moved_as(direction, observed)
+                )
                 break
         return card
 
