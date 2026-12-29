@@ -8,7 +8,7 @@ the indexed fault catalog and platform idea docs (`vehicle-defs/docs/ideas/`).
 Per locale (`en` in `queries.json`, `tr` in `locales/tr.json`), paired 1:1 across locales with
 identical expected targets and splits:
 
-- **174 answerable queries per locale** (104 pre-existing + **70 newly authored** in G4-7):
+- **214 answerable queries per locale** (104 pre-existing + 70 authored in G4-7 + 40 authored in T84, see below):
   - `old_catalog` (32): authored fault-catalog queries from G2-2 (`en-01..32` / `tr-01..32`).
   - `old_docs` (10): authored doc-section queries from G2-2 (`en-33..42` / `tr-33..42`).
   - `old_holdout` (62): verbatim fault-catalog complaint phrases (`ho-en-*` / `ho-tr-*`).
@@ -16,12 +16,24 @@ identical expected targets and splits:
     catalog faults (`en-g4-01..35` / `tr-g4-01..35`).
   - `new_docs` (35): newly authored engineering/platform doc questions covering all indexed
     `docs/ideas/*.md` files (`en-g4-36..70` / `tr-g4-36..70`).
-- **14 weak (out-of-domain) queries per locale** (6 pre-existing + 8 newly authored) for noise
-  checks.
+- **20 weak (out-of-domain) queries per locale** (6 pre-existing + 8 from G4-7 + 6 from T84) for
+  noise checks.
 
 All newly authored queries were written directly from the fault catalog and `docs/ideas/*.md`
 sources without reusing any text from `vehicle-ml`'s held-out eval or `vehicle-server`'s
 `chat-eval` suites.
+
+### T84 additions (2026-12-17): Turkish-first rider wording
+
+40 more paired answerable queries and 6 more weak queries per locale (ids `en-t84-*` /
+`tr-t84-*`). Each was written in Turkish first, in the words a rider uses rather than the
+catalog's: idioms and similes ("daktilo gibi tıkırdıyor", "motor nefessiz kalıyor"), slang
+("kavrama", "maşa", "manyeto", "baklalar") and indirect symptom descriptions, then translated to
+plain English for the paired file. Strata: 30 fault-catalog queries over 28 displayable faults,
+10 doc queries (CL250 electrical baseline and the `can-data-expansion` V-tasks), 6 weak. None
+reuses a catalog complaint phrase or an existing query. The same seeded 50/50 split per stratum
+gives 15 + 5 new `test` items and 3 new weak `test` items, so `test` grows from 36 to 56
+answerable queries per locale; nothing was tuned on them.
 
 ## Split Procedure (`seed = 20261127`)
 
